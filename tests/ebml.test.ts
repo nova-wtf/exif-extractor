@@ -8,6 +8,7 @@ import { ebml } from "../src/formats/ebml.ts";
 import { removeExif, removeMetadata } from "../src/index.ts";
 import { createReader } from "../src/reader.ts";
 import { bytesOf, concat, contains } from "./helpers.ts";
+import { CorruptFileError } from "../src/errors.ts";
 
 const enc = new TextEncoder();
 
@@ -219,6 +220,11 @@ describe("EBML: findSegments", () => {
 
   test("works for MKV (DocType matroska)", async () => {
     expect((await find(sampleWebm("matroska"))).length).toBe(5);
+  });
+
+  test("throws CorruptFileError for metadata cut off by the end of the file", async () => {
+    const file = concat(ebmlHeader(), el(ID.Segment, tags())).slice(0, -4);
+    await expect(find(file)).rejects.toThrow(CorruptFileError);
   });
 
   test("each segment covers the whole element (ID + size + data)", async () => {

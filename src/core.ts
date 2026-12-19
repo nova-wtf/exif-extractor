@@ -21,7 +21,7 @@ export async function findAllSegments(
   const head = await r.read(0, Math.min(64, r.size));
   const handler = handlers.find((h) => h.detect(head));
   if (!handler) {
-    throw new UnsupportedFormatError();
+    throw new UnsupportedFormatError("unsupported format");
   }
 
   const segments = await handler.findSegments(r);

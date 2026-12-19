@@ -106,6 +106,12 @@ describe("ISOBMFF: detect", () => {
     for (const brand of [
       "heic",
       "heix",
+      "heim",
+      "heis",
+      "hevc",
+      "hevx",
+      "mif2",
+      "avci",
       "mif1",
       "msf1",
       "avif",

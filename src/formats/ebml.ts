@@ -99,6 +99,10 @@ export const ebml: FormatHandler = {
       if (type == undefined) {
         pos += idLength + sizeLength + size;
       } else if (type != "walk") {
+        if (pos + idLength + sizeLength + size > r.size) {
+          throw new CorruptFileError("truncated element", "ebml", pos);
+        }
+
         segments.push({
           kind: type,
           offset: pos,

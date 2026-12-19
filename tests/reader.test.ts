@@ -12,10 +12,10 @@ describe("reader: Blob cache", () => {
   const ranges: [number, number][] = [
     [0, 64],
     [10, 4],
-    [65_530, 12], // crosses the end of the first window
+    [131_066, 12], // crosses the end of the first window
     [150_000, 16], // jump forward
     [5, 8], // jump back
-    [1_000, 100_000], // larger than a window
+    [1_000, 150_000], // larger than a window
     [SIZE - 4, 16], // runs past the end
     [SIZE, 8], // starts at the end
     [0, 0],

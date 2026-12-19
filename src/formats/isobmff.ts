@@ -11,6 +11,12 @@ const encoder = new TextEncoder();
 // HEIC can't be handled with this even though it has the same signature
 const excludedBrands = [
   "heic",
+  "heim",
+  "heis",
+  "hevc",
+  "hevx",
+  "mif2",
+  "avci",
   "heix",
   "mif1",
   "msf1",
