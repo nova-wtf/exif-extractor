@@ -23,6 +23,7 @@ const headers = {
   xmp: [encoder.encode("_PMX")],
   vendor: [encoder.encode("strd")],
   comment: [encoder.encode("strn")],
+  other: [encoder.encode("IDIT")],
 };
 
 export const avi: FormatHandler = {

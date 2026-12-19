@@ -53,6 +53,7 @@ function sampleAvi() {
         chunk("strd", "SECRET-SERIAL"),
         chunk("strn", "SECRET-NAME"), // odd size → has a padding byte
       ),
+      chunk("IDIT", "SECRET-DATE"),
     ),
     list(
       "INFO",
@@ -104,6 +105,7 @@ describe("AVI: removeMetadata", () => {
     const out = await bytesOf(await removeMetadata(aviBlob(sampleAvi())));
 
     for (const secret of [
+      "SECRET-DATE",
       "SECRET-SERIAL",
       "SECRET-NAME",
       "SECRET-AUTHOR",
@@ -132,6 +134,7 @@ describe("AVI: removeMetadata", () => {
       "strf",
       "JUNK", // was strd
       "JUNK", // was strn
+      "JUNK", // was IDIT
       "JUNK", // was LIST INFO (its children are gone too)
       "JUNK", // was _PMX
       "LIST movi",
