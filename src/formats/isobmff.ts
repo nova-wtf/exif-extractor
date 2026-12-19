@@ -6,8 +6,12 @@ import { CorruptFileError } from "../errors.js";
 import type { FormatHandler, Segment } from "../types.js";
 import { checkPrefix, fourcc, readUint32BE } from "../utils.js";
 
+const containers = new Set(["moov", "trak", "mdia"]);
+
+// Headers that start with a creation and a modification time
+const datedBoxes = new Set(["mvhd", "tkhd", "mdhd"]);
+
 // HEIC can't be handled with this even though it has the same signature
-const containers = new Set(["moov", "trak"]);
 const excludedBrands = new Set([
   "heic",
   "heim",
@@ -88,6 +92,21 @@ export const isobmff: FormatHandler = {
         }
       }
 
+      if (datedBoxes.has(type)) {
+        const start = pos + headerSize;
+        const version = (await r.read(start, 1))[0];
+        const length = version === 1 ? 16 : 8; // two 8byte or 4byte times
+
+        if (size < headerSize + 4 + length) {
+          throw new CorruptFileError("invalid box size", "isobmff", pos);
+        }
+
+        const dates = await r.read(start + 4, length);
+        if (dates.some((b) => b !== 0)) {
+          segments.push({ kind: "other", offset: start + 4, length });
+        }
+      }
+
       pos += size;
     }
 
@@ -96,8 +115,12 @@ export const isobmff: FormatHandler = {
   toPatches: (_r, selected) =>
     selected.map((s) => {
       const bytes = new Uint8Array(s.length);
-      new DataView(bytes.buffer).setUint32(0, s.length);
-      bytes.set(freeHeader, 4);
+
+      if (s.kind !== "other") {
+        new DataView(bytes.buffer).setUint32(0, s.length);
+        bytes.set(freeHeader, 4);
+      }
+
       return { kind: s.kind, offset: s.offset, length: s.length, bytes };
     }),
 };

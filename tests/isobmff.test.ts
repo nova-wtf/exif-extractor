@@ -4,8 +4,9 @@
  */
 
 import { describe, expect, test } from "vitest";
+import { CorruptFileError } from "../src/errors.ts";
 import { isobmff } from "../src/formats/isobmff.ts";
-import { removeExif, removeMetadata } from "../src/index.ts";
+import { inspect, removeExif, removeMetadata } from "../src/index.ts";
 import { createReader } from "../src/reader.ts";
 import { bytesOf, concat, contains } from "./helpers.ts";
 
@@ -62,7 +63,7 @@ function sampleMp4(): Uint8Array {
       box(
         "trak",
         box("tkhd", new Uint8Array(80)),
-        box("mdia", new Uint8Array(60)),
+        box("mdia", box("hdlr", new Uint8Array(52))),
         box("udta", "SECRET-TRACK"),
       ),
       box("udta", "©xyz SECRET-GPS +52.3676+004.9041/"),
@@ -289,5 +290,79 @@ describe("ISOBMFF: removeExif", () => {
     const out = await bytesOf(await removeExif(mp4Blob(input)));
 
     expect(out).toEqual(input);
+  });
+});
+
+describe("ISOBMFF: dates", () => {
+  // Content of mvhd/tkhd/mdhd: version, flags, creation + modification time, rest.
+  // Version 0 stores each time in 4 bytes, version 1 in 8.
+  const header = (version: 0 | 1, dateByte: number) =>
+    concat(
+      new Uint8Array([version, 0, 0, 7]),
+      new Uint8Array(version === 1 ? 16 : 8).fill(dateByte),
+      new Uint8Array(80).fill(0xee), // duration, size, … must stay
+    );
+
+  const movie = (version: 0 | 1, dateByte: number) =>
+    concat(
+      ftyp(),
+      box(
+        "moov",
+        box("mvhd", header(version, dateByte)),
+        box(
+          "trak",
+          box("tkhd", header(version, dateByte)),
+          box(
+            "mdia",
+            box("mdhd", header(version, dateByte)),
+            box("hdlr", new Uint8Array(25)),
+            box("minf", new Uint8Array(40).fill(0xcc)),
+          ),
+        ),
+      ),
+      box("mdat", new Uint8Array(50).fill(0xab)),
+    );
+
+  test.each([0, 1] as const)(
+    "zeroes the dates and nothing else (version %i)",
+    async (version) => {
+      const input = movie(version, 0xd5);
+      const out = await bytesOf(await removeMetadata(mp4Blob(input)));
+      expect(out).toEqual(movie(version, 0));
+    },
+  );
+
+  test("lists one segment for each of mvhd, tkhd and mdhd", async () => {
+    const { segments } = await inspect(mp4Blob(movie(0, 0xd5)));
+    expect(segments.map((s) => [s.kind, s.length])).toEqual([
+      ["other", 8],
+      ["other", 8],
+      ["other", 8],
+    ]);
+  });
+
+  test("dates that are already zero are not listed", async () => {
+    const { segments } = await inspect(mp4Blob(movie(1, 0)));
+    expect(segments).toEqual([]);
+  });
+
+  test("works together with boxes that are removed whole", async () => {
+    const file = (dateByte: number, last: Uint8Array) =>
+      concat(ftyp(), box("moov", box("mvhd", header(0, dateByte)), last));
+
+    const input = file(0xd5, box("udta", "SECRET"));
+    const out = await bytesOf(await removeMetadata(mp4Blob(input)));
+    expect(out).toEqual(file(0, box("free", new Uint8Array(6))));
+  });
+
+  test("removeExif keeps the dates", async () => {
+    const input = movie(0, 0xd5);
+    const out = await bytesOf(await removeExif(mp4Blob(input)));
+    expect(out).toEqual(input);
+  });
+
+  test("throws CorruptFileError when the box is too small for its dates", async () => {
+    const file = concat(ftyp(), box("moov", box("mvhd", new Uint8Array(6))));
+    await expect(find(file)).rejects.toThrow(CorruptFileError);
   });
 });
