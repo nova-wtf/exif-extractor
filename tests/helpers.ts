@@ -3,7 +3,7 @@
  * Copyright (c) 2026 Arda Emek and Lorns Hanna (https://nova.wtf)
  */
 
-import { removeExif } from "../src";
+import { removeExif } from "../src/index.ts";
 
 const enc = new TextEncoder();
 

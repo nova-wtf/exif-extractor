@@ -52,6 +52,7 @@
   "scripts": {
     "build": "tsc",
     "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.test.json",
     "prepare": "tsc",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
