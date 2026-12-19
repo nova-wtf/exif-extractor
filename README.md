@@ -4,8 +4,8 @@ Remove EXIF, XMP and other metadata from images and videos, in the browser and o
 
 - **No dependencies, no WebAssembly, no native code.** Plain TypeScript that runs anywhere `Blob` and `Uint8Array` exist: browsers, Web Workers, Node, Deno, Bun.
 - **No re-encoding.** The image and video data are never decoded or touched, so there's no quality loss and it's fast.
-- **Doesn't load files into memory.** It reads only the small headers it needs. The result is built from slices of the original `Blob`, so a 4 GB video costs a few kilobytes of memory.
-- **Never modifies your input.** You always get a new `Blob` back.
+- **Doesn't load files into memory.** It reads only small parts of the file. The result is built from slices of the original `Blob`, so a 4 GB video costs well under a megabyte of memory.
+- **Never modifies your input.** You get a new `Blob` back, or the same one if there was nothing to remove.
 
 ## Supported formats
 
@@ -30,7 +30,7 @@ The parts a file needs to display correctly are always kept: ICC color profiles,
 npm install @nova-wtf/exif-extractor
 ```
 
-It works the same with any package manager (`pnpm add`, `yarn add`, `bun add`), in any runtime with `Blob` and `Uint8Array`: browsers, Web Workers, Node 18+, Deno and Bun.
+It works the same with any package manager (`pnpm add`, `yarn add`, `bun add`), in any runtime with `Blob` and `Uint8Array`: browsers, Web Workers, Node 20+, Deno and Bun.
 
 ## Usage
 
@@ -147,7 +147,7 @@ export async function POST({ request }) {
 
 This works in any server that uses the standard `Request` API (SvelteKit, Next.js route handlers, Hono, Deno, Bun, …).
 
-`request.formData()` reads the upload into memory, so set a size limit. For very large uploads, write the request to a temporary file first and pass a `Blob` backed by that file, so only the small headers are read:
+`request.formData()` reads the upload into memory, so set a size limit. For very large uploads, write the request to a temporary file first and pass a `Blob` backed by that file, so only small parts of it are read:
 
 ```ts
 // Node 19.8+
