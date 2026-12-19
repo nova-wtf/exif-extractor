@@ -31,10 +31,15 @@ export const webp: FormatHandler = {
       throw new CorruptFileError("truncated file", "webp", 0);
     }
 
+    let hasImage = false;
     let pos = 12;
     for (let i = 0; i < 100_000; i++) {
       // End of metadata
       if (pos >= end) {
+        if (!hasImage) {
+          throw new CorruptFileError("no image data", "webp", 0);
+        }
+
         if (end < r.size) {
           segments.push({ kind: "other", offset: end, length: r.size - end });
         }
@@ -56,6 +61,10 @@ export const webp: FormatHandler = {
       }
 
       const type = fourcc(header);
+      if (type === "VP8 " || type === "VP8L" || type === "ANMF") {
+        hasImage = true;
+      }
+
       const kind = kinds.get(type);
 
       if (kind === "exif") {

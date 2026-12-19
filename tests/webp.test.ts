@@ -12,7 +12,7 @@ import {
   strip,
   webpChunk,
 } from "./helpers.ts";
-import { removeMetadata } from "../src/index.ts";
+import { CorruptFileError, removeMetadata } from "../src/index.ts";
 
 describe("removeExif: WebP", () => {
   const EXIF_FLAG = 0x08;
@@ -102,4 +102,16 @@ describe("removeExif: WebP", () => {
     const input = concat(makeWebp(vp8x(EXIF_FLAG), image, exifChunk), extra);
     expect(await strip(input)).toEqual(concat(makeWebp(vp8x(0), image), extra));
   });
+
+  // 0: never filled in, 22: covers only the VP8X chunk
+  test.each([0, 22])(
+    "throws instead of cutting the image when the RIFF size is %i",
+    async (size) => {
+      const input = makeWebp(vp8x(0), image);
+      new DataView(input.buffer).setUint32(4, size, true);
+      await expect(removeMetadata(blob(input, "image/webp"))).rejects.toThrow(
+        CorruptFileError,
+      );
+    },
+  );
 });
