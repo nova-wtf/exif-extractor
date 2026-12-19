@@ -3,34 +3,30 @@
  * Copyright (c) 2026 Arda Emek and Lorns Hanna (https://nova.wtf)
  */
 import { CorruptFileError, UnsupportedFormatError } from "../errors.js";
-import type { FormatHandler, Segment } from "../types.js";
+import type { FormatHandler, Segment, SegmentType } from "../types.js";
 import { checkPrefix } from "../utils.js";
 
 const signature = new Uint8Array([0x1a, 0x45, 0xdf, 0xa3]);
-
 const encoder = new TextEncoder();
 const webmType = encoder.encode("webm");
 const matroskaType = encoder.encode("matroska");
-
 const docTypeHeader = new Uint8Array([0x42, 0x82]);
 
-const segmentHeaders = {
-  other: [
-    new Uint8Array([0x44, 0x61]), // Date
-    new Uint8Array([0x73, 0xa4]), // SegmentUUID
-  ],
-  comment: [
-    new Uint8Array([0x7b, 0xa9]), // title
-    new Uint8Array([0x53, 0x6e]), // name
-    new Uint8Array([0x12, 0x54, 0xc3, 0x67]), /// tags
-  ],
-  walk: [
-    new Uint8Array([0x18, 0x53, 0x80, 0x67]), // Segment
-    new Uint8Array([0x15, 0x49, 0xa9, 0x66]), // Info
-    new Uint8Array([0x16, 0x54, 0xae, 0x6b]), // Tracks
-    new Uint8Array([0xae]), // TrackEntry
-  ],
-};
+const kinds = new Map<number, SegmentType>([
+  [0x4461, "other"], // DateUTC
+  [0x73a4, "other"], // SegmentUUID
+  [0x7ba9, "comment"], // Title
+  [0x536e, "comment"], // track Name
+  [0x1254c367, "comment"], // Tags
+]);
+
+// Elements that can contain metadata
+const containers = new Set([
+  0x18538067, // Segment
+  0x1549a966, // Info
+  0x1654ae6b, // Tracks
+  0xae, // TrackEntry
+]);
 
 export const ebml: FormatHandler = {
   name: "ebml",
@@ -91,45 +87,43 @@ export const ebml: FormatHandler = {
       const idLength = vintLength(segId[0], pos);
       const { value: size, length: sizeLength } = readVINT(segId, idLength);
 
-      const type = findKind(segId);
-      if (size == -1 && type != "walk") {
+      const headerLength = idLength + sizeLength;
+
+      let id = 0;
+      for (let j = 0; j < idLength; j++) id = id * 256 + segId[j]!;
+
+      if (containers.has(id)) {
+        pos += headerLength;
+        continue;
+      }
+
+      // Unknown size
+      if (size === -1) {
         return segments;
       }
 
-      if (type == undefined) {
-        pos += idLength + sizeLength + size;
-      } else if (type != "walk") {
-        if (pos + idLength + sizeLength + size > r.size) {
+      const length = headerLength + size;
+      const kind = kinds.get(id);
+      if (kind) {
+        if (pos + length > r.size) {
           throw new CorruptFileError("truncated element", "ebml", pos);
         }
 
         segments.push({
-          kind: type,
+          kind,
           offset: pos,
-          length: idLength + sizeLength + size,
+          length,
+          dataOffset: pos + headerLength,
           dataLength: size,
-          dataOffset: pos + idLength + sizeLength,
         });
-
-        pos += idLength + sizeLength + size;
-      } else {
-        pos += idLength + sizeLength;
       }
+
+      pos += length;
     }
 
     throw new CorruptFileError("too many elements", "ebml");
   },
 };
-
-type Kind = keyof typeof segmentHeaders;
-function findKind(type: Uint8Array): Kind | undefined {
-  for (const kind of Object.keys(segmentHeaders) as Kind[]) {
-    if (segmentHeaders[kind].some((h) => checkPrefix(type, h))) {
-      return kind;
-    }
-  }
-  return undefined;
-}
 
 export function vintLength(
   firstByte: number | undefined,
