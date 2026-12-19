@@ -63,6 +63,11 @@ export const png: FormatHandler = {
 
       // End of metadata
       if (type === "IEND") {
+        const end = pos + 12 + length;
+        if (end < r.size) {
+          segments.push({ kind: "other", offset: end, length: r.size - end });
+        }
+
         return segments;
       }
 

@@ -7,6 +7,7 @@ import { CorruptFileError, removeMetadata } from "../src/index.ts";
 import {
   blob,
   bytesOf,
+  concat,
   contains,
   makePng,
   pngChunk,
@@ -72,6 +73,18 @@ describe("removeMetadata: PNG", () => {
   test("a PNG without metadata comes back byte-for-byte the same", async () => {
     const input = makePng(...kept);
     expect(await clean(input)).toEqual(input);
+  });
+
+  test("removes data after the end of the image", async () => {
+    const extra = new TextEncoder().encode("SECRET");
+    const input = makePng(pngChunk("tEXt", "Author\0SECRET"), ...kept);
+    expect(await clean(concat(input, extra))).toEqual(makePng(...kept));
+  });
+
+  test("removeExif keeps data after the end of the image", async () => {
+    const extra = new TextEncoder().encode("KEEP");
+    const input = concat(makePng(pngChunk("eXIf", "MM\0*"), ...kept), extra);
+    expect(await strip(input)).toEqual(concat(makePng(...kept), extra));
   });
 
   test("throws CorruptFileError for a truncated file", async () => {
