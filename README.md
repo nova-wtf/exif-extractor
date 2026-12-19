@@ -9,14 +9,14 @@ Remove EXIF, XMP and other metadata from images and videos, in the browser and o
 
 ## Supported formats
 
-| Format          | Extensions                  | What's removed                                                                                   | How                                               |
-| --------------- | --------------------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------- |
-| JPEG            | `.jpg` `.jpeg` `.jfif`      | EXIF, XMP, Extended XMP, IPTC, comments, vendor APP segments                                     | cut                                               |
-| PNG / APNG      | `.png`                      | EXIF, XMP, text chunks (`tEXt` `zTXt` `iTXt`), `tIME`, known vendor chunks, data after the image | cut                                               |
-| WebP            | `.webp`                     | EXIF, XMP, unknown chunks, data after the image                                                  | cut, and the RIFF size and VP8X flags are updated |
-| AVI             | `.avi`                      | `INFO` list, XMP, stream names and stream data, recording date                                   | overwritten with `JUNK`                           |
-| MP4 / MOV / 3GP | `.mp4` `.m4v` `.mov` `.3gp` | `udta` (GPS, make, model), `meta` (Apple metadata), XMP, creation dates                          | overwritten with `free`, dates with zeros         |
-| WebM / MKV      | `.webm` `.mkv`              | `Tags`, `DateUTC`, `Title`, `SegmentUUID`, `SegmentFilename`, track names                        | overwritten with `Void`                           |
+| Format          | Extensions                  | What's removed                                                                                   | How                                                |
+| --------------- | --------------------------- | ------------------------------------------------------------------------------------------------ | -------------------------------------------------- |
+| JPEG            | `.jpg` `.jpeg` `.jfif`      | EXIF, XMP, Extended XMP, IPTC, comments, vendor APP segments                                     | cut                                                |
+| PNG / APNG      | `.png`                      | EXIF, XMP, text chunks (`tEXt` `zTXt` `iTXt`), `tIME`, known vendor chunks, data after the image | cut                                                |
+| WebP            | `.webp`                     | EXIF, XMP, unknown chunks, data after the image                                                  | cut, and the RIFF size and VP8X flags are updated  |
+| AVI             | `.avi`                      | `INFO` list, XMP, stream names and stream data, recording date, data after the end               | overwritten with `JUNK`, data after the end is cut |
+| MP4 / MOV / 3GP | `.mp4` `.m4v` `.mov` `.3gp` | `udta` (GPS, make, model), `meta` (Apple metadata), XMP, creation dates                          | overwritten with `free`, dates with zeros          |
+| WebM / MKV      | `.webm` `.mkv`              | `Tags`, `DateUTC`, `Title`, `SegmentUUID`, `SegmentFilename`, track names                        | overwritten with `Void`                            |
 
 Formats are detected from the file's bytes, never from its name or MIME type.
 
@@ -171,6 +171,8 @@ These are known and documented, not bugs:
 - **JPEG trailers are not checked.** Extra data after the end of the image, such as Google/Samsung Motion Photos (a short MP4 with audio) or MPF secondary images, keeps its own metadata.
 - **JPEGs with a second picture** (MPF, such as HDR gain maps): the index that points to it is not updated, so viewers may not find the second picture after cleaning.
 - **GPS stored as a video track** (GoPro, DJI drones) is not removed. Only box-level metadata is.
+- **MP4 track names** are kept. Some cameras write their brand there.
+- **Very large metadata blocks** in MP4, AVI and MKV files are replaced in memory, so limit the size of untrusted uploads.
 - **Live WebM recordings:** metadata written after the first unknown-size Cluster is not found.
 - **WebM/MKV headers:** the EBML header is expected in the common layout (1-byte sizes), which is what ffmpeg, browsers and mkvmerge write. Other layouts are rejected rather than guessed.
 - **MKV attachments and chapters** are kept, including their names and titles.
