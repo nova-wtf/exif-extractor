@@ -14,6 +14,8 @@ const kinds = new Map<string, SegmentType>([
 ]);
 const walkedLists = new Set(["hdrl", "strl"]);
 
+const junkHeader = new TextEncoder().encode("JUNK");
+
 export const avi: FormatHandler = {
   name: "avi",
   detect: (h) => fourcc(h) === "RIFF" && fourcc(h, 8) === "AVI ",
@@ -95,4 +97,11 @@ export const avi: FormatHandler = {
 
     throw new CorruptFileError("too many chunks", "avi");
   },
+  toPatches: (_r, selected) =>
+    selected.map((s) => {
+      const bytes = new Uint8Array(s.length);
+      bytes.set(junkHeader);
+      new DataView(bytes.buffer).setUint32(4, s.length - 8, true);
+      return { kind: s.kind, offset: s.offset, length: s.length, bytes };
+    }),
 };

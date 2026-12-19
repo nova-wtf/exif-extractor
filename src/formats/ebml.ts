@@ -123,6 +123,21 @@ export const ebml: FormatHandler = {
 
     throw new CorruptFileError("too many elements", "ebml");
   },
+  toPatches: (_r, selected) =>
+    selected.map((s) => {
+      const bytes = new Uint8Array(s.length);
+      bytes[0] = 0xec; // Void
+
+      const size = s.length - 2;
+      if (size <= 126) {
+        bytes[1] = 0x80 | size; // 1-byte size
+      } else {
+        bytes[1] = 0x01; // 8-byte size
+        new DataView(bytes.buffer).setUint32(5, s.length - 9);
+      }
+
+      return { kind: s.kind, offset: s.offset, length: s.length, bytes };
+    }),
 };
 
 export function vintLength(

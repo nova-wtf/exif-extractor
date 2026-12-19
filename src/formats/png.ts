@@ -4,7 +4,7 @@
  */
 import { CorruptFileError } from "../errors.js";
 import type { FormatHandler, Reader, Segment, SegmentType } from "../types.js";
-import { checkPrefix, fourcc, readUint32BE } from "../utils.js";
+import { checkPrefix, cutAll, fourcc, readUint32BE } from "../utils.js";
 
 const signature = new Uint8Array([
   0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
@@ -86,6 +86,7 @@ export const png: FormatHandler = {
 
     throw new CorruptFileError("too many chunks", "png");
   },
+  toPatches: (_r, selected) => cutAll(selected),
 };
 
 async function isXmp(

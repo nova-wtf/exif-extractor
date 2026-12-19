@@ -4,7 +4,7 @@
  */
 import { CorruptFileError } from "../errors.js";
 import type { FormatHandler, Segment, SegmentType } from "../types.js";
-import { checkPrefix, readUint16BE } from "../utils.js";
+import { checkPrefix, cutAll, readUint16BE } from "../utils.js";
 
 const encoder = new TextEncoder();
 const exifHeader = encoder.encode("Exif\0\0");
@@ -159,4 +159,5 @@ export const jpeg: FormatHandler = {
 
     throw new CorruptFileError("too many segments", "jpeg");
   },
+  toPatches: (_r, selected) => cutAll(selected),
 };

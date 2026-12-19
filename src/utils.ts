@@ -2,6 +2,9 @@
  * SPDX-License-Identifier: PolyForm-Shield-1.0.0
  * Copyright (c) 2026 Arda Emek and Lorns Hanna (https://nova.wtf)
  */
+
+import type { Patch, Segment } from "./types.js";
+
 export function checkPrefix(
   base: Uint8Array<ArrayBufferLike>,
   prefix: Uint8Array<ArrayBufferLike>,
@@ -15,6 +18,15 @@ export function checkPrefix(
   }
 
   return true;
+}
+
+export function cutAll(segments: Segment[]): Patch[] {
+  return segments.map((s) => ({
+    kind: s.kind,
+    offset: s.offset,
+    length: s.length,
+    bytes: new Uint8Array(0),
+  }));
 }
 
 export function readUint32LE(bytes: Uint8Array, offset: number): number {

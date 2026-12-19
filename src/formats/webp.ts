@@ -4,7 +4,7 @@
  */
 import { CorruptFileError } from "../errors.js";
 import type { FormatHandler, Segment, SegmentType } from "../types.js";
-import { checkPrefix, fourcc, readUint32LE } from "../utils.js";
+import { checkPrefix, cutAll, fourcc, readUint32LE } from "../utils.js";
 
 const encoder = new TextEncoder();
 const exifPrefix = encoder.encode("Exif\0\0");
@@ -85,5 +85,35 @@ export const webp: FormatHandler = {
     }
 
     throw new CorruptFileError("too many chunks", "webp");
+  },
+  toPatches: async (r, selected) => {
+    const patches = cutAll(selected);
+
+    // RIFF header, first chunk header, VP8X flags
+    const head = await r.read(0, 21);
+
+    const removed = selected.reduce((sum, s) => sum + s.length, 0);
+    const size = new Uint8Array(4);
+    new DataView(size.buffer).setUint32(
+      0,
+      readUint32LE(head, 4) - removed,
+      true,
+    );
+    patches.push({ kind: "other", offset: 4, length: 4, bytes: size });
+
+    if (head.length === 21 && fourcc(head, 12) === "VP8X") {
+      let flags = head[20]!;
+      if (selected.some((s) => s.kind === "exif")) flags &= ~0x08; // EXIF flag
+      if (selected.some((s) => s.kind === "xmp")) flags &= ~0x04; // XMP flag
+
+      patches.push({
+        kind: "other",
+        offset: 20,
+        length: 1,
+        bytes: new Uint8Array([flags]),
+      });
+    }
+
+    return patches;
   },
 };

@@ -10,13 +10,13 @@ import { jpeg } from "./formats/jpeg.js";
 import { png } from "./formats/png.js";
 import { webp } from "./formats/webp.js";
 import { createReader } from "./reader.js";
-import type { Format, Segment } from "./types.js";
+import type { FormatHandler, Reader, Segment } from "./types.js";
 
 const handlers = [jpeg, png, webp, avi, isobmff, ebml];
 
 export async function findAllSegments(
   blob: Blob,
-): Promise<{ format: Format; segments: Segment[] }> {
+): Promise<{ handler: FormatHandler; reader: Reader; segments: Segment[] }> {
   const r = createReader(blob);
   const head = await r.read(0, Math.min(64, r.size));
   const handler = handlers.find((h) => h.detect(head));
@@ -25,5 +25,5 @@ export async function findAllSegments(
   }
 
   const segments = await handler.findSegments(r);
-  return { format: handler.name, segments };
+  return { handler, reader: r, segments };
 }

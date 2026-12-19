@@ -7,6 +7,7 @@ import type { FormatHandler, Segment } from "../types.js";
 import { checkPrefix, fourcc, readUint32BE } from "../utils.js";
 
 // HEIC can't be handled with this even though it has the same signature
+const containers = new Set(["moov", "trak"]);
 const excludedBrands = new Set([
   "heic",
   "heim",
@@ -23,7 +24,7 @@ const excludedBrands = new Set([
   "crx ",
 ]);
 
-const containers = new Set(["moov", "trak"]);
+const freeHeader = new TextEncoder().encode("free");
 
 const xmpUuid = new Uint8Array([
   0xbe, 0x7a, 0xcf, 0xcb, 0x97, 0xa9, 0x42, 0xe8, 0x9c, 0x71, 0x99, 0x94, 0x91,
@@ -92,4 +93,11 @@ export const isobmff: FormatHandler = {
 
     throw new CorruptFileError("too many boxes", "isobmff");
   },
+  toPatches: (_r, selected) =>
+    selected.map((s) => {
+      const bytes = new Uint8Array(s.length);
+      new DataView(bytes.buffer).setUint32(0, s.length);
+      bytes.set(freeHeader, 4);
+      return { kind: s.kind, offset: s.offset, length: s.length, bytes };
+    }),
 };
