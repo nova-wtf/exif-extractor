@@ -3,13 +3,19 @@
  * Copyright (c) 2026 Arda Emek and Lorns Hanna (https://nova.wtf)
  */
 import { describe, expect, test } from "vitest";
+import { CorruptFileError, removeMetadata } from "../src/index.ts";
 import {
+  blob,
+  bytesOf,
   comment,
+  concat,
   contains,
   dqt,
   exif,
   icc,
+  iptc,
   jfif,
+  jpegSegment,
   makeJpeg,
   strip,
   xmp,
@@ -42,5 +48,52 @@ describe("removeExif: JPEG", () => {
   test("a JPEG without EXIF comes back byte-for-byte the same", async () => {
     const input = makeJpeg(jfif(), xmp(), dqt());
     expect(await strip(input)).toEqual(input);
+  });
+});
+
+describe("removeMetadata: JPEG", () => {
+  const clean = async (bytes: Uint8Array<ArrayBuffer>) =>
+    bytesOf(await removeMetadata(blob(bytes, "image/jpeg")));
+
+  const adobe = jpegSegment(0xee, "Adobe\0\0\0\0\0\0\0");
+  const kept = [jfif(), icc(), adobe, dqt()];
+
+  test("removes all metadata and keeps exactly the image segments", async () => {
+    const out = await clean(
+      makeJpeg(
+        jfif(),
+        exif(),
+        xmp(),
+        jpegSegment(0xe1, "http://ns.adobe.com/xmp/extension/\0SECRET"),
+        jpegSegment(0xe1, "unknown APP1 SECRET"),
+        icc(),
+        jpegSegment(0xe2, "vendor APP2 SECRET"),
+        jpegSegment(0xe4, "vendor APP4 SECRET"),
+        iptc(),
+        adobe,
+        comment(),
+        dqt(),
+      ),
+    );
+    expect(out).toEqual(makeJpeg(...kept));
+  });
+
+  test("a JPEG without metadata comes back byte-for-byte the same", async () => {
+    const input = makeJpeg(...kept);
+    expect(await clean(input)).toEqual(input);
+  });
+
+  test("a photo with damaged image data is still cleaned", async () => {
+    const damage = new Uint8Array([0xff, 0x05, 0xff, 0xf0, 1, 2]);
+    const damaged = (jpeg: Uint8Array) =>
+      concat(jpeg.subarray(0, -2), damage, jpeg.subarray(-2)); // before EOI
+
+    const out = await clean(damaged(makeJpeg(exif(), dqt())));
+    expect(out).toEqual(damaged(makeJpeg(dqt())));
+  });
+
+  test("throws CorruptFileError for a truncated file", async () => {
+    const input = makeJpeg(exif()).slice(0, 12); // ends inside the EXIF segment
+    await expect(clean(input)).rejects.toThrow(CorruptFileError);
   });
 });
