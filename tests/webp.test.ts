@@ -3,7 +3,15 @@
  * Copyright (c) 2026 Arda Emek and Lorns Hanna (https://nova.wtf)
  */
 import { describe, expect, test } from "vitest";
-import { contains, makeWebp, strip, webpChunk } from "./helpers.ts";
+import {
+  blob,
+  bytesOf,
+  contains,
+  makeWebp,
+  strip,
+  webpChunk,
+} from "./helpers.ts";
+import { removeMetadata } from "../src/index.ts";
 
 describe("removeExif: WebP", () => {
   const EXIF_FLAG = 0x08;
@@ -60,5 +68,17 @@ describe("removeExif: WebP", () => {
   test("a WebP without EXIF comes back byte-for-byte the same", async () => {
     const input = makeWebp(vp8x(XMP_FLAG), image, xmpChunk);
     expect(await strip(input)).toEqual(input);
+  });
+
+  test("removeMetadata removes EXIF, XMP and unknown chunks but keeps the image", async () => {
+    const input = makeWebp(
+      vp8x(EXIF_FLAG | XMP_FLAG),
+      image,
+      exifChunk,
+      xmpChunk,
+      webpChunk("ABCD", "SECRET"),
+    );
+    const out = await bytesOf(await removeMetadata(blob(input, "image/webp")));
+    expect(out).toEqual(makeWebp(vp8x(0), image));
   });
 });

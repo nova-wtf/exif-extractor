@@ -3,35 +3,21 @@
  * Copyright (c) 2026 Arda Emek and Lorns Hanna (https://nova.wtf)
  */
 import { CorruptFileError } from "../errors.js";
-import type { FormatHandler, Segment } from "../types.js";
-import { checkPrefix, readUint32LE } from "../utils.js";
-
-const prefixSignature = [0x52, 0x49, 0x46, 0x46];
-const suffixSignature = [0x57, 0x45, 0x42, 0x50];
+import type { FormatHandler, Segment, SegmentType } from "../types.js";
+import { checkPrefix, fourcc, readUint32LE } from "../utils.js";
 
 const encoder = new TextEncoder();
 const exifPrefix = encoder.encode("Exif\0\0");
 
-const headers = {
-  exif: [encoder.encode("EXIF")],
-  xmp: [encoder.encode("XMP ")],
-  keep: [
-    encoder.encode("VP8X"),
-    encoder.encode("VP8 "),
-    encoder.encode("VP8L"),
-    encoder.encode("ALPH"),
-    encoder.encode("ANIM"),
-    encoder.encode("ANMF"),
-    encoder.encode("ICCP"),
-  ],
-};
+const kinds = new Map<string, SegmentType>([
+  ["EXIF", "exif"],
+  ["XMP ", "xmp"],
+]);
+const keep = new Set(["VP8X", "VP8 ", "VP8L", "ALPH", "ANIM", "ANMF", "ICCP"]);
 
 export const webp: FormatHandler = {
   name: "webp",
-  detect: (h) =>
-    h.length >= 12 &&
-    prefixSignature.every((v, i) => h[i] == v) &&
-    suffixSignature.every((v, i) => h[i + 8] == v),
+  detect: (h) => fourcc(h) === "RIFF" && fourcc(h, 8) === "WEBP",
   async findSegments(r) {
     const segments: Segment[] = [];
 
@@ -66,8 +52,9 @@ export const webp: FormatHandler = {
         throw new CorruptFileError("invalid chunk size", "webp", pos);
       }
 
-      const type = header.subarray(0, 4);
-      const kind = findKind(type);
+      const type = fourcc(header);
+      const kind = kinds.get(type);
+
       if (kind === "exif") {
         const start = await r.read(
           pos + 8,
@@ -90,7 +77,7 @@ export const webp: FormatHandler = {
           dataOffset: pos + 8,
           dataLength: length,
         });
-      } else if (kind != "keep") {
+      } else if (!keep.has(type)) {
         segments.push({ offset: pos, length: chunkSize, kind: "other" });
       }
 
@@ -100,13 +87,3 @@ export const webp: FormatHandler = {
     throw new CorruptFileError("too many chunks", "webp");
   },
 };
-
-type Kind = keyof typeof headers;
-function findKind(type: Uint8Array): Kind | undefined {
-  for (const kind of Object.keys(headers) as Kind[]) {
-    if (headers[kind].some((h) => checkPrefix(type, h))) {
-      return kind;
-    }
-  }
-  return undefined;
-}

@@ -52,3 +52,7 @@ export function readUint16BE(bytes: Uint8Array, offset: number): number {
 
   return (bytes[offset]! << 8) | bytes[offset + 1]!;
 }
+
+export function fourcc(bytes: Uint8Array, offset = 0): string {
+  return String.fromCharCode(...bytes.subarray(offset, offset + 4));
+}
