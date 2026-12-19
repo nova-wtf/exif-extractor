@@ -6,6 +6,7 @@ import { describe, expect, test } from "vitest";
 import {
   blob,
   bytesOf,
+  concat,
   contains,
   makeWebp,
   strip,
@@ -80,5 +81,25 @@ describe("removeExif: WebP", () => {
     );
     const out = await bytesOf(await removeMetadata(blob(input, "image/webp")));
     expect(out).toEqual(makeWebp(vp8x(0), image));
+  });
+
+  // Bytes after the RIFF block are not counted in its size
+  const extra = new TextEncoder().encode("SECRET");
+
+  test("removeMetadata removes data after the end of the image", async () => {
+    const input = concat(makeWebp(vp8x(0), image), extra);
+    const out = await bytesOf(await removeMetadata(blob(input, "image/webp")));
+    expect(out).toEqual(makeWebp(vp8x(0), image));
+  });
+
+  test("the RIFF size is right when EXIF and data after the image are removed", async () => {
+    const input = concat(makeWebp(vp8x(EXIF_FLAG), image, exifChunk), extra);
+    const out = await bytesOf(await removeMetadata(blob(input, "image/webp")));
+    expect(out).toEqual(makeWebp(vp8x(0), image));
+  });
+
+  test("removeExif keeps data after the end of the image", async () => {
+    const input = concat(makeWebp(vp8x(EXIF_FLAG), image, exifChunk), extra);
+    expect(await strip(input)).toEqual(concat(makeWebp(vp8x(0), image), extra));
   });
 });

@@ -35,6 +35,9 @@ export const webp: FormatHandler = {
     for (let i = 0; i < 100_000; i++) {
       // End of metadata
       if (pos >= end) {
+        if (end < r.size) {
+          segments.push({ kind: "other", offset: end, length: r.size - end });
+        }
         return segments;
       }
 
@@ -92,13 +95,13 @@ export const webp: FormatHandler = {
     // RIFF header, first chunk header, VP8X flags
     const head = await r.read(0, 21);
 
-    const removed = selected.reduce((sum, s) => sum + s.length, 0);
+    const riffSize = readUint32LE(head, 4);
+    const removed = selected
+      .filter((s) => s.offset < 8 + riffSize)
+      .reduce((sum, s) => sum + s.length, 0);
     const size = new Uint8Array(4);
-    new DataView(size.buffer).setUint32(
-      0,
-      readUint32LE(head, 4) - removed,
-      true,
-    );
+    new DataView(size.buffer).setUint32(0, riffSize - removed, true);
+
     patches.push({ kind: "other", offset: 4, length: 4, bytes: size });
 
     if (head.length === 21 && fourcc(head, 12) === "VP8X") {
