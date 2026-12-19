@@ -351,6 +351,17 @@ describe("EBML: removeMetadata", () => {
     ]);
   });
 
+  test("removes the file name stored in Info", async () => {
+    const input = concat(
+      ebmlHeader(),
+      el(ID.Segment, el(ID.Info, el([0x73, 0x84], "SECRET.mkv"))),
+    );
+    const out = await bytesOf(await removeMetadata(webmBlob(input)));
+
+    expect(contains(out, "SECRET")).toBe(false);
+    expect(walkAll(out)).toEqual(["18538067", "1549a966", "ec"]);
+  });
+
   test("a large Tags block becomes one Void with an 8-byte size", async () => {
     const input = concat(
       ebmlHeader(),

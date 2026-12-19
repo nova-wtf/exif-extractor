@@ -18,6 +18,7 @@ const kinds = new Map<number, SegmentType>([
   [0x7ba9, "comment"], // Title
   [0x536e, "comment"], // track Name
   [0x1254c367, "comment"], // Tags
+  [0x7384, "comment"], // SegmentFilename
 ]);
 
 // Elements that can contain metadata

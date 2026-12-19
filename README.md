@@ -172,6 +172,7 @@ These are known and documented, not bugs:
 - **GPS stored as a video track** (GoPro, DJI drones) is not removed. Only box-level metadata is.
 - **Live WebM recordings:** metadata written after the first unknown-size Cluster is not found.
 - **WebM/MKV headers:** the EBML header is expected in the common layout (1-byte sizes), which is what ffmpeg, browsers and mkvmerge write. Other layouts are rejected rather than guessed.
+- **MKV attachments and chapters** are kept, including their names and titles.
 - **MKV checksums:** files from mkvmerge contain CRC-32 elements that no longer match after stripping. Players ignore them; strict validators may warn.
 - **PNG:** chunk types that aren't on the known list are kept.
 - **Other formats** (GIF, TIFF, RAW, PDF, archives, …) are rejected with `UnsupportedFormatError`.
