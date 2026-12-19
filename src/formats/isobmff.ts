@@ -4,12 +4,10 @@
  */
 import { CorruptFileError } from "../errors.js";
 import type { FormatHandler, Segment } from "../types.js";
-import { checkPrefix, readUint32BE } from "../utils.js";
-
-const encoder = new TextEncoder();
+import { checkPrefix, fourcc, readUint32BE } from "../utils.js";
 
 // HEIC can't be handled with this even though it has the same signature
-const excludedBrands = [
+const excludedBrands = new Set([
   "heic",
   "heim",
   "heis",
@@ -23,14 +21,10 @@ const excludedBrands = [
   "avif",
   "avis",
   "crx ",
-].map((b) => encoder.encode(b));
+]);
 
-const ftypHeader = encoder.encode("ftyp");
-const moovHeader = encoder.encode("moov");
-const trakHeader = encoder.encode("trak");
-const udtaHeader = encoder.encode("udta");
-const metaHeader = encoder.encode("meta");
-const uuidHeader = encoder.encode("uuid");
+const containers = new Set(["moov", "trak"]);
+
 const xmpUuid = new Uint8Array([
   0xbe, 0x7a, 0xcf, 0xcb, 0x97, 0xa9, 0x42, 0xe8, 0x9c, 0x71, 0x99, 0x94, 0x91,
   0xe3, 0xaf, 0xac,
@@ -40,8 +34,8 @@ export const isobmff: FormatHandler = {
   name: "isobmff",
   detect: (h) =>
     h.length >= 12 &&
-    checkPrefix(h.subarray(4, 8), ftypHeader) &&
-    !excludedBrands.some((b) => checkPrefix(h.subarray(8, 12), b)),
+    fourcc(h, 4) === "ftyp" &&
+    !excludedBrands.has(fourcc(h, 8)),
   async findSegments(r) {
     const segments: Segment[] = [];
 
@@ -75,18 +69,18 @@ export const isobmff: FormatHandler = {
         throw new CorruptFileError("invalid box size", "isobmff", pos);
       }
 
-      const type = header.subarray(4, 8);
+      const type = fourcc(header, 4);
 
-      if (checkPrefix(type, moovHeader) || checkPrefix(type, trakHeader)) {
+      if (containers.has(type)) {
         pos += headerSize;
         continue;
       }
 
-      if (checkPrefix(type, udtaHeader) || checkPrefix(type, metaHeader)) {
+      if (type === "udta" || type === "meta") {
         segments.push({ kind: "comment", offset: pos, length: size });
       }
 
-      if (checkPrefix(type, uuidHeader)) {
+      if (type === "uuid") {
         const id = await r.read(pos + headerSize, 16);
         if (checkPrefix(id, xmpUuid)) {
           segments.push({ kind: "xmp", offset: pos, length: size });
