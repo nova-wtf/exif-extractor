@@ -3,7 +3,7 @@
  * Copyright (c) 2026 Arda Emek and Lorns Hanna (https://nova.wtf)
  */
 import { describe, expect, test } from "vitest";
-import { removeExif, removeMetadata } from "../src/index.ts";
+import { CorruptFileError, removeExif, removeMetadata } from "../src/index.ts";
 import { bytesOf, concat, contains } from "./helpers.ts";
 
 const enc = new TextEncoder();
@@ -188,6 +188,38 @@ describe("AVI: removeMetadata", () => {
 
     expect(twice).toEqual(await bytesOf(once));
   });
+});
+
+describe("AVI: data after the end", () => {
+  const clean = async (bytes: Uint8Array<ArrayBuffer>) =>
+    bytesOf(await removeMetadata(aviBlob(bytes)));
+  const movie = () => list("movi", chunk("00dc", new Uint8Array(20)));
+
+  // Shorter and longer than a chunk header
+  test.each(["abc", "SECRET-TRAILER"])("cuts it off (%s)", async (text) => {
+    const input = riff("AVI ", movie());
+    expect(await clean(concat(input, enc.encode(text)))).toEqual(input);
+  });
+
+  test("cuts it off after the last AVIX block", async () => {
+    const input = concat(riff("AVI ", movie()), riff("AVIX", movie()));
+    expect(await clean(concat(input, enc.encode("SECRET")))).toEqual(input);
+  });
+
+  test("metadata in the last chunk still becomes JUNK", async () => {
+    const out = await clean(riff("AVI ", movie(), chunk("IDIT", "SECRET")));
+    expect(walkAll(out)).toEqual(["LIST movi", "00dc", "JUNK"]);
+  });
+
+  // 0: the recording was never finished, so the size was not filled in
+  test.each([0, 4])(
+    "throws instead of cutting the video when the RIFF size is %i",
+    async (size) => {
+      const input = riff("AVI ", movie());
+      new DataView(input.buffer).setUint32(4, size, true);
+      await expect(clean(input)).rejects.toThrow(CorruptFileError);
+    },
+  );
 });
 
 describe("AVI: removeExif", () => {

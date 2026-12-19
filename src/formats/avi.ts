@@ -10,7 +10,7 @@ const kinds = new Map<string, SegmentType>([
   ["_PMX", "xmp"],
   ["strd", "vendor"],
   ["strn", "comment"],
-  ["IDIT", "other"],
+  ["IDIT", "comment"],
 ]);
 const walkedLists = new Set(["hdrl", "strl"]);
 
@@ -32,6 +32,7 @@ export const avi: FormatHandler = {
       throw new CorruptFileError("truncated file", "avi", 0);
     }
 
+    let hasVideo = false;
     let pos = 12;
     for (let i = 0; i < 10_000; i++) {
       // End of metadata
@@ -50,6 +51,19 @@ export const avi: FormatHandler = {
           pos = blockStart + 12;
           continue;
         }
+
+        if (end < r.size) {
+          if (["RIFF", "LIST", "idx1"].includes(fourcc(extendedHeader))) {
+            throw new CorruptFileError("invalid RIFF size", "avi", end);
+          }
+
+          if (!hasVideo) {
+            throw new CorruptFileError("no video data", "avi", 0);
+          }
+
+          segments.push({ kind: "other", offset: end, length: r.size - end });
+        }
+
         return segments;
       }
 
@@ -70,6 +84,7 @@ export const avi: FormatHandler = {
       const type = fourcc(header);
       if (type == "LIST") {
         const listType = fourcc(header, 8);
+        if (listType === "movi") hasVideo = true;
 
         if (walkedLists.has(listType)) {
           pos += 12;
@@ -99,9 +114,15 @@ export const avi: FormatHandler = {
   },
   toPatches: (_r, selected) =>
     selected.map((s) => {
+      // "other" is data after the end, so it can be cut
+      if (s.kind === "other") {
+        return { ...s, bytes: new Uint8Array(0) };
+      }
+
       const bytes = new Uint8Array(s.length);
       bytes.set(junkHeader);
       new DataView(bytes.buffer).setUint32(4, s.length - 8, true);
+
       return { kind: s.kind, offset: s.offset, length: s.length, bytes };
     }),
 };
