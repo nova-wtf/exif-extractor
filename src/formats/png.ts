@@ -3,52 +3,46 @@
  * Copyright (c) 2026 Arda Emek and Lorns Hanna (https://nova.wtf)
  */
 import { CorruptFileError } from "../errors.js";
-import type { FormatHandler, Reader, Segment } from "../types.js";
-import { checkPrefix, readUint32BE } from "../utils.js";
+import type { FormatHandler, Reader, Segment, SegmentType } from "../types.js";
+import { checkPrefix, fourcc, readUint32BE } from "../utils.js";
 
-const signature = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+const signature = new Uint8Array([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+]);
+const xmpKeyword = new TextEncoder().encode("XML:com.adobe.xmp\0");
 
-const encoder = new TextEncoder();
-const itxtHeader = encoder.encode("iTXt");
-const xmpKeyword = encoder.encode("XML:com.adobe.xmp\0");
-const iendHeader = encoder.encode("IEND");
+const kinds = new Map<string, SegmentType>([
+  ["eXIf", "exif"],
+  ["exIf", "exif"],
+  ["zxIf", "exif"],
 
-const headers = {
-  exif: [
-    encoder.encode("eXIf"),
-    encoder.encode("exIf"),
-    encoder.encode("zxIf"),
-  ],
-  comment: [
-    encoder.encode("tEXt"),
-    encoder.encode("zTXt"),
-    encoder.encode("iTXt"),
-    encoder.encode("tIME"),
-  ],
-  vendor: [
-    encoder.encode("dSIG"),
-    encoder.encode("pCAL"),
-    encoder.encode("gIFg"),
-    encoder.encode("gIFt"),
-    encoder.encode("iDOT"),
-    encoder.encode("vpAg"),
-    encoder.encode("caNv"),
-    encoder.encode("orNT"),
-    encoder.encode("prVW"),
-    encoder.encode("mkBF"),
-    encoder.encode("mkTS"),
-    encoder.encode("mkBS"),
-    encoder.encode("mkBT"),
-    encoder.encode("npTc"),
-    encoder.encode("npOl"),
-    encoder.encode("npLb"),
-    encoder.encode("gIFx"),
-  ],
-};
+  ["tEXt", "comment"],
+  ["zTXt", "comment"],
+  ["iTXt", "comment"],
+  ["tIME", "comment"],
+
+  ["dSIG", "vendor"],
+  ["pCAL", "vendor"],
+  ["gIFg", "vendor"],
+  ["gIFt", "vendor"],
+  ["gIFx", "vendor"],
+  ["iDOT", "vendor"],
+  ["vpAg", "vendor"],
+  ["caNv", "vendor"],
+  ["orNT", "vendor"],
+  ["prVW", "vendor"],
+  ["mkBF", "vendor"],
+  ["mkTS", "vendor"],
+  ["mkBS", "vendor"],
+  ["mkBT", "vendor"],
+  ["npTc", "vendor"],
+  ["npOl", "vendor"],
+  ["npLb", "vendor"],
+]);
 
 export const png: FormatHandler = {
   name: "png",
-  detect: (h) => h.length >= 8 && signature.every((v, i) => v == h[i]),
+  detect: (h) => checkPrefix(h, signature),
   async findSegments(r) {
     const segments: Segment[] = [];
 
@@ -65,14 +59,14 @@ export const png: FormatHandler = {
         throw new CorruptFileError("invalid chunk length", "png", pos);
       }
 
-      const type = header.subarray(4, 8);
+      const type = fourcc(header, 4);
 
       // End of metadata
-      if (checkPrefix(type, iendHeader)) {
+      if (type === "IEND") {
         return segments;
       }
 
-      const kind = findKind(type);
+      const kind = kinds.get(type);
       if (kind === "exif") {
         segments.push({
           offset: pos,
@@ -81,11 +75,7 @@ export const png: FormatHandler = {
           dataOffset: pos + 8,
           dataLength: length,
         });
-      } else if (
-        kind === "comment" &&
-        checkPrefix(type, itxtHeader) &&
-        (await isXmp(r, pos + 8, length))
-      ) {
+      } else if (type === "iTXt" && (await isXmp(r, pos + 8, length))) {
         segments.push({ offset: pos, length: 12 + length, kind: "xmp" });
       } else if (kind) {
         segments.push({ offset: pos, length: 12 + length, kind });
@@ -97,16 +87,6 @@ export const png: FormatHandler = {
     throw new CorruptFileError("too many chunks", "png");
   },
 };
-
-type Kind = keyof typeof headers;
-function findKind(type: Uint8Array): Kind | undefined {
-  for (const kind of Object.keys(headers) as Kind[]) {
-    if (headers[kind].some((h) => checkPrefix(type, h))) {
-      return kind;
-    }
-  }
-  return undefined;
-}
 
 async function isXmp(
   r: Reader,
