@@ -2,6 +2,7 @@
  * SPDX-License-Identifier: PolyForm-Shield-1.0.0
  * Copyright (c) 2026 Arda Emek and Lorns Hanna (https://nova.wtf)
  */
+import { UnsupportedFormatError } from "./errors.ts";
 import { avi } from "./formats/avi.js";
 import { ebml } from "./formats/ebml.js";
 import { isobmff } from "./formats/isobmff.js";
@@ -20,7 +21,7 @@ export async function findAllSegments(
   const head = await r.read(0, Math.min(64, r.size));
   const handler = handlers.find((h) => h.detect(head));
   if (!handler) {
-    throw new Error("unsupported format");
+    throw new UnsupportedFormatError();
   }
 
   const segments = await handler.findSegments(r);
