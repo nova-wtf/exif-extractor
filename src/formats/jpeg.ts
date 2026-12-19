@@ -159,5 +159,53 @@ export const jpeg: FormatHandler = {
 
     throw new CorruptFileError("too many segments", "jpeg");
   },
-  toPatches: (_r, selected) => cutAll(selected),
+  async toPatches(r, selected) {
+    const patches = cutAll(selected);
+
+    const i = selected.findIndex((s) => s.kind === "exif");
+    if (i !== -1) {
+      const { dataOffset, dataLength } = selected[i]!;
+
+      const orientation = readOrientation(
+        await r.read(dataOffset!, dataLength!),
+      );
+      if (orientation) {
+        patches[i]!.bytes = orientationSegment(orientation);
+      }
+    }
+
+    return patches;
+  },
 };
+
+function readOrientation(tiff: Uint8Array): number | undefined {
+  if (tiff.length < 8) return undefined;
+
+  const view = new DataView(tiff.buffer, tiff.byteOffset, tiff.byteLength);
+  const littleEndian = tiff[0] === 0x49; // "II", otherwise "MM"
+
+  const start = view.getUint32(4, littleEndian) + 2; // after the entry count
+  if (start > tiff.length) return undefined;
+
+  const count = view.getUint16(start - 2, littleEndian);
+  const end = Math.min(start + count * 12, tiff.length);
+  for (let pos = start; pos + 12 <= end; pos += 12) {
+    if (view.getUint16(pos, littleEndian) !== 0x0112) continue;
+
+    const value = view.getUint16(pos + 8, littleEndian);
+    return value >= 2 && value <= 8 ? value : undefined;
+  }
+  return undefined;
+}
+
+// Fix the EXIF segment that holds the orientation
+function orientationSegment(orientation: number): Uint8Array<ArrayBuffer> {
+  return new Uint8Array([
+    ...[0xff, 0xe1, 0, 34], // APP1 marker, segment length
+    ...exifHeader,
+    ...[0x4d, 0x4d, 0, 42, 0, 0, 0, 8], // "MM", 42, directory at byte 8
+    ...[0, 1], // one entry
+    ...[0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, orientation, 0, 0],
+    ...[0, 0, 0, 0], // no next directory
+  ]);
+}
