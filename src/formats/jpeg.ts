@@ -198,7 +198,7 @@ function readOrientation(tiff: Uint8Array): number | undefined {
   return undefined;
 }
 
-// Fix the EXIF segment that holds the orientation
+// Add an EXIF segment that holds the orientation
 function orientationSegment(orientation: number): Uint8Array<ArrayBuffer> {
   return new Uint8Array([
     ...[0xff, 0xe1, 0, 34], // APP1 marker, segment length

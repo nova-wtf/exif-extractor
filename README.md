@@ -166,7 +166,7 @@ const clean = await removeMetadata(new Blob([bytes]));
 
 These are known and documented, not bugs:
 
-- **JPEG orientation is not kept.** Removing EXIF also removes the rotation tag, so photos taken in portrait may display sideways. Keeping only the orientation tag is planned.
+- **Orientation:** for JPEG, the rotation tag is kept and everything else in the EXIF is removed, so `inspect` still lists a small `exif` segment for rotated photos. PNG and WebP don't keep it.
 - **HEIC / AVIF are not supported yet.** Their metadata is stored differently from MP4 (as items inside `meta`), so they're rejected with `UnsupportedFormatError` instead of being damaged.
 - **JPEG trailers are not checked.** Extra data after the end of the image, such as Google/Samsung Motion Photos (a short MP4 with audio) or MPF secondary images, keeps its own metadata.
 - **GPS stored as a video track** (GoPro, DJI drones) is not removed. Only box-level metadata is.
