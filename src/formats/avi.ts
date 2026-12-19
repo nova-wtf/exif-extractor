@@ -3,35 +3,20 @@
  * Copyright (c) 2026 Arda Emek and Lorns Hanna (https://nova.wtf)
  */
 import { CorruptFileError } from "../errors.js";
-import type { FormatHandler, Segment } from "../types.js";
-import { checkPrefix, readUint32LE } from "../utils.js";
+import type { FormatHandler, Segment, SegmentType } from "../types.js";
+import { fourcc, readUint32LE } from "../utils.js";
 
-const prefixSignature = [0x52, 0x49, 0x46, 0x46];
-const suffixSignature = [0x41, 0x56, 0x49, 0x20];
-
-const encoder = new TextEncoder();
-
-const riffCheck = encoder.encode("RIFF");
-const avixHeader = encoder.encode("AVIX");
-
-const listHeader = encoder.encode("LIST");
-
-const infoHeader = encoder.encode("INFO");
-const checkHeaders = [encoder.encode("hdrl"), encoder.encode("strl")];
-
-const headers = {
-  xmp: [encoder.encode("_PMX")],
-  vendor: [encoder.encode("strd")],
-  comment: [encoder.encode("strn")],
-  other: [encoder.encode("IDIT")],
-};
+const kinds = new Map<string, SegmentType>([
+  ["_PMX", "xmp"],
+  ["strd", "vendor"],
+  ["strn", "comment"],
+  ["IDIT", "other"],
+]);
+const walkedLists = new Set(["hdrl", "strl"]);
 
 export const avi: FormatHandler = {
   name: "avi",
-  detect: (h) =>
-    h.length >= 12 &&
-    prefixSignature.every((v, i) => h[i] == v) &&
-    suffixSignature.every((v, i) => h[i + 8] == v),
+  detect: (h) => fourcc(h) === "RIFF" && fourcc(h, 8) === "AVI ",
   async findSegments(r) {
     const segments: Segment[] = [];
 
@@ -46,14 +31,14 @@ export const avi: FormatHandler = {
     }
 
     let pos = 12;
-    chunks: for (let i = 0; i < 10_000; i++) {
+    for (let i = 0; i < 10_000; i++) {
       // End of metadata
       if (pos >= end) {
         const extendedHeader = await r.read(end, 12);
         if (
           extendedHeader.length === 12 &&
-          checkPrefix(extendedHeader, riffCheck) &&
-          checkPrefix(extendedHeader.subarray(8, 12), avixHeader)
+          fourcc(extendedHeader) === "RIFF" &&
+          fourcc(extendedHeader, 8) === "AVIX"
         ) {
           const blockStart = end;
           end = blockStart + 8 + readUint32LE(extendedHeader, 4);
@@ -61,7 +46,7 @@ export const avi: FormatHandler = {
             throw new CorruptFileError("truncated file", "avi", blockStart);
           }
           pos = blockStart + 12;
-          continue chunks;
+          continue;
         }
         return segments;
       }
@@ -80,11 +65,16 @@ export const avi: FormatHandler = {
         throw new CorruptFileError("invalid chunk size", "avi", pos);
       }
 
-      const type = header.subarray(0, 4);
-      if (checkPrefix(type, listHeader)) {
-        const listType = header.subarray(8, 12);
+      const type = fourcc(header);
+      if (type == "LIST") {
+        const listType = fourcc(header, 8);
 
-        if (checkPrefix(listType, infoHeader)) {
+        if (walkedLists.has(listType)) {
+          pos += 12;
+          continue;
+        }
+
+        if (listType === "INFO") {
           segments.push({
             kind: "comment",
             offset: pos,
@@ -93,15 +83,8 @@ export const avi: FormatHandler = {
             dataLength: length - 4,
           });
         }
-
-        for (const check of checkHeaders) {
-          if (checkPrefix(listType, check)) {
-            pos += 12;
-            continue chunks;
-          }
-        }
       } else {
-        const kind = findKind(type);
+        const kind = kinds.get(type);
         if (kind) {
           segments.push({ kind, offset: pos, length: chunkSize });
         }
@@ -113,13 +96,3 @@ export const avi: FormatHandler = {
     throw new CorruptFileError("too many chunks", "avi");
   },
 };
-
-type Kind = keyof typeof headers;
-function findKind(type: Uint8Array): Kind | undefined {
-  for (const kind of Object.keys(headers) as Kind[]) {
-    if (headers[kind].some((h) => checkPrefix(type, h))) {
-      return kind;
-    }
-  }
-  return undefined;
-}
