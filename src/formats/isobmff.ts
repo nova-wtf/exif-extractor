@@ -2,7 +2,7 @@
  * SPDX-License-Identifier: PolyForm-Shield-1.0.0
  * Copyright (c) 2026 Arda Emek and Lorns Hanna (https://nova.wtf)
  */
-import { CorruptFileError } from "../errors.js";
+import { CorruptFileError, UnsupportedFormatError } from "../errors.js";
 import type { FormatHandler, Segment } from "../types.js";
 import { checkPrefix, fourcc, readUint32BE } from "../utils.js";
 
@@ -81,7 +81,15 @@ export const isobmff: FormatHandler = {
         continue;
       }
 
-      if (type === "udta" || type === "meta") {
+      if (type === "udta") {
+        segments.push({ kind: "comment", offset: pos, length: size });
+      }
+
+      if (type === "meta") {
+        const handler = await r.read(pos + headerSize + 20, 4);
+        if (fourcc(handler) === "pict") {
+          throw new UnsupportedFormatError("isobmff: HEIF image");
+        }
         segments.push({ kind: "comment", offset: pos, length: size });
       }
 

@@ -4,7 +4,7 @@
  */
 
 import { describe, expect, test } from "vitest";
-import { CorruptFileError } from "../src/errors.ts";
+import { CorruptFileError, UnsupportedFormatError } from "../src/errors.ts";
 import { isobmff } from "../src/formats/isobmff.ts";
 import { inspect, removeExif, removeMetadata } from "../src/index.ts";
 import { createReader } from "../src/reader.ts";
@@ -364,5 +364,33 @@ describe("ISOBMFF: dates", () => {
   test("throws CorruptFileError when the box is too small for its dates", async () => {
     const file = concat(ftyp(), box("moov", box("mvhd", new Uint8Array(6))));
     await expect(find(file)).rejects.toThrow(CorruptFileError);
+  });
+});
+
+describe("ISOBMFF: HEIF images with an unlisted brand", () => {
+  // A meta box starts with its version, then a hdlr box that names what it describes
+  const meta = (handler: string) =>
+    box(
+      "meta",
+      new Uint8Array(4),
+      box("hdlr", new Uint8Array(8), handler, new Uint8Array(13)),
+      "content",
+    );
+
+  test("rejects them, because their meta box is the image itself", async () => {
+    const file = concat(
+      ftyp("miaf"),
+      meta("pict"),
+      box("mdat", new Uint8Array(20)),
+    );
+    await expect(removeMetadata(mp4Blob(file))).rejects.toThrow(
+      UnsupportedFormatError,
+    );
+  });
+
+  test("still removes the meta box of a video", async () => {
+    const file = concat(ftyp(), box("moov", meta("mdir")));
+    const out = await bytesOf(await removeMetadata(mp4Blob(file)));
+    expect(walkAll(out)).toEqual(["ftyp", "moov", "free"]);
   });
 });
