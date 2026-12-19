@@ -153,9 +153,13 @@ This works in any server that uses the standard `Request` API (SvelteKit, Next.j
 // Node 19.8+
 import { openAsBlob } from "node:fs";
 const clean = await removeMetadata(await openAsBlob(path));
+```
 
-// Bun
-const clean = await removeMetadata(Bun.file(path));
+**In Bun, don't pass `Bun.file(path)` directly.** Bun currently returns an empty `Blob` when slices of a `Bun.file` are joined, so the result would be empty. Read the file into memory first:
+
+```ts
+const bytes = await Bun.file(path).arrayBuffer();
+const clean = await removeMetadata(new Blob([bytes]));
 ```
 
 ## Limitations
