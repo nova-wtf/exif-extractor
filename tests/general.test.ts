@@ -2,7 +2,7 @@
  * SPDX-License-Identifier: PolyForm-Shield-1.0.0
  * Copyright (c) 2026 Arda Emek and Lorns Hanna (https://nova.wtf)
  */
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { removeExif } from "../src/index.ts";
 import { blob, exif, makeJpeg } from "./helpers.ts";
 
@@ -17,5 +17,22 @@ describe("removeExif: general", () => {
     const before = input.slice();
     await removeExif(blob(input, "image/jpeg"));
     expect(input).toEqual(before);
+  });
+
+  test("throws when the runtime returns an empty Blob", async () => {
+    const input = blob(makeJpeg(exif()), "image/jpeg");
+
+    // Bun does this when slices of a Bun.file are joined
+    class EmptyBlob extends Blob {
+      constructor() {
+        super([]);
+      }
+    }
+    vi.stubGlobal("Blob", EmptyBlob);
+    try {
+      await expect(removeExif(input)).rejects.toThrow("Bun.file");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
