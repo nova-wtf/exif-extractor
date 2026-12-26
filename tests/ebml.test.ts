@@ -256,6 +256,26 @@ describe("EBML: findSegments", () => {
     );
   });
 
+  test.each([
+    ["Tags with an unknown size", elUnknown(ID.Tags, enc.encode("SECRET"))],
+    ["an unknown size before Tags", concat(elUnknown(ID.SeekHead), tags())],
+    // 0x20 0x20 0x20 reads as an ID, and the next 3 as a size past the end
+    ["garbage before Tags", concat(new Uint8Array(20).fill(0x20), tags())],
+  ])("throws instead of missing metadata: %s", async (_, data) => {
+    const input = concat(ebmlHeader(), elUnknown(ID.Segment, data));
+    await expect(removeMetadata(new Blob([input]))).rejects.toThrow(
+      CorruptFileError,
+    );
+  });
+
+  test("still cleans a recording whose last Cluster is cut off", async () => {
+    const cluster = el(ID.Cluster, new Uint8Array(100)).subarray(0, 50);
+    const input = concat(ebmlHeader(), elUnknown(ID.Segment, tags(), cluster));
+    const out = await bytesOf(await removeMetadata(new Blob([input])));
+    expect(contains(out, "SECRET-TAGS")).toBe(false);
+    expect(out.subarray(-50)).toEqual(cluster);
+  });
+
   test("throws CorruptFileError for metadata cut off by the end of the file", async () => {
     const file = concat(ebmlHeader(), el(ID.Segment, tags())).slice(0, -4);
     await expect(find(file)).rejects.toThrow(CorruptFileError);

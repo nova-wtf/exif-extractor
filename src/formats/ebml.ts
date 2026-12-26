@@ -21,6 +21,8 @@ const kinds = new Map<number, SegmentType>([
   [0x7384, "comment"], // SegmentFilename
 ]);
 
+const cluster = 0x1f43b675; // the video data
+
 // Elements that can contain metadata
 const containers = new Set([
   0x18538067, // Segment
@@ -106,18 +108,18 @@ export const ebml: FormatHandler = {
         continue;
       }
 
-      // Unknown size
-      if (size === -1) {
-        return segments;
+      const length = headerLength + size;
+
+      // Unknown size, or cut off. Only normal for the video of a live recording
+      if (size === -1 || pos + length > r.size) {
+        if (id === cluster) {
+          return segments;
+        }
+        throw new CorruptFileError("invalid element size", "ebml", pos);
       }
 
-      const length = headerLength + size;
       const kind = kinds.get(id);
       if (kind) {
-        if (pos + length > r.size) {
-          throw new CorruptFileError("truncated element", "ebml", pos);
-        }
-
         segments.push({
           kind,
           offset: pos,
