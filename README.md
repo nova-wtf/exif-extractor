@@ -4,7 +4,7 @@ Remove EXIF, XMP and other metadata from images and videos, in the browser and o
 
 - **No dependencies, no WebAssembly, no native code.** Plain TypeScript that runs anywhere `Blob` and `Uint8Array` exist: browsers, Web Workers, Node, Deno, Bun.
 - **No re-encoding.** The image and video data are never decoded or touched, so there's no quality loss and it's fast.
-- **Doesn't load files into memory.** It reads only small parts of the file. The result is built from slices of the original `Blob`, so a 4 GB video costs well under a megabyte of memory.
+- **Doesn't load files into memory.** It reads only small parts of the file. The result is built from slices of the original `Blob`, so a 2 GB video costs well under a megabyte of memory.
 - **Never modifies your input.** You get a new `Blob` back, or the same one if there was nothing to remove.
 
 ## Supported formats
@@ -176,6 +176,7 @@ These are known and documented, not bugs:
 - **GPS stored as a video track** (GoPro, DJI drones) is not removed. Only box-level metadata is.
 - **MP4 track names** are kept. Some cameras write their brand there.
 - **Bun copies the whole file into memory** when it builds the result, so limit the size of untrusted uploads. `removeMetadataStream` doesn't have this problem.
+- **Files over 4 GB in Node:** Node's `Blob` can't handle them. It can crash the process or cut the file short without an error, so use `removeMetadataStream` instead.
 - **Live WebM recordings:** metadata written after the first unknown-size Cluster is not found.
 - **WebM/MKV headers:** the EBML header is expected in the common layout (1-byte sizes), which is what ffmpeg, browsers and mkvmerge write. Other layouts are rejected rather than guessed.
 - **MKV attachments and chapters** are kept, including their names and titles.
