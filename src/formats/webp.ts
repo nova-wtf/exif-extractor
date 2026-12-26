@@ -3,8 +3,8 @@
  * Copyright (c) 2026 Arda Emek and Lorns Hanna (https://nova.wtf)
  */
 import { CorruptFileError } from "../errors.js";
-import type { FormatHandler, Segment, SegmentType } from "../types.js";
-import { checkPrefix, cutAll, fourcc, readUint32LE } from "../utils.js";
+import type { FormatHandler, SegmentType } from "../types.js";
+import { checkPrefix, fourcc, riffFiller, readUint32LE } from "../utils.js";
 
 const encoder = new TextEncoder();
 const exifPrefix = encoder.encode("Exif\0\0");
@@ -18,9 +18,7 @@ const keep = new Set(["VP8X", "VP8 ", "VP8L", "ALPH", "ANIM", "ANMF", "ICCP"]);
 export const webp: FormatHandler = {
   name: "webp",
   detect: (h) => fourcc(h) === "RIFF" && fourcc(h, 8) === "WEBP",
-  async findSegments(r) {
-    const segments: Segment[] = [];
-
+  async findSegments(r, segments = []) {
     const riffHeader = await r.read(0, 12);
     if (riffHeader.length < 12) {
       throw new CorruptFileError("truncated file", "webp", 0);
@@ -46,7 +44,8 @@ export const webp: FormatHandler = {
         return segments;
       }
 
-      const header = await r.read(pos, 8);
+      // Chunk header + EXIF prefix or the VP8X flags
+      const header = await r.read(pos, 14);
       if (header.length < 8) {
         throw new CorruptFileError("truncated file", "webp", pos);
       }
@@ -65,13 +64,19 @@ export const webp: FormatHandler = {
         hasImage = true;
       }
 
-      const kind = kinds.get(type);
+      // The flags for EXIF (0x08) and XMP (0x04)
+      if (type === "VP8X" && length > 0 && header[8]! & 0x0c) {
+        segments.push({
+          kind: "other",
+          offset: pos + 8,
+          length: 1,
+          webpFlags: header[8]!,
+        });
+      }
 
+      const kind = kinds.get(type);
       if (kind === "exif") {
-        const start = await r.read(
-          pos + 8,
-          Math.min(exifPrefix.length, length),
-        );
+        const start = header.subarray(8, 8 + length);
         const skip = checkPrefix(start, exifPrefix) ? exifPrefix.length : 0;
 
         segments.push({
@@ -98,34 +103,8 @@ export const webp: FormatHandler = {
 
     throw new CorruptFileError("too many chunks", "webp");
   },
-  toPatches: async (r, selected) => {
-    const patches = cutAll(selected);
-
-    // RIFF header, first chunk header, VP8X flags
-    const head = await r.read(0, 21);
-
-    const riffSize = readUint32LE(head, 4);
-    const removed = selected
-      .filter((s) => s.offset < 8 + riffSize)
-      .reduce((sum, s) => sum + s.length, 0);
-    const size = new Uint8Array(4);
-    new DataView(size.buffer).setUint32(0, riffSize - removed, true);
-
-    patches.push({ kind: "other", offset: 4, length: 4, bytes: size });
-
-    if (head.length === 21 && fourcc(head, 12) === "VP8X") {
-      let flags = head[20]!;
-      if (selected.some((s) => s.kind === "exif")) flags &= ~0x08; // EXIF flag
-      if (selected.some((s) => s.kind === "xmp")) flags &= ~0x04; // XMP flag
-
-      patches.push({
-        kind: "other",
-        offset: 20,
-        length: 1,
-        bytes: new Uint8Array([flags]),
-      });
-    }
-
-    return patches;
-  },
+  filler: (s) =>
+    s.webpFlags === undefined
+      ? riffFiller(s)
+      : { head: new Uint8Array([s.webpFlags & ~0x0c]) },
 };

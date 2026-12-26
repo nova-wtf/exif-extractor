@@ -3,8 +3,12 @@
  * Copyright (c) 2026 Arda Emek and Lorns Hanna (https://nova.wtf)
  */
 import { describe, expect, test } from "vitest";
-import { CorruptFileError, removeExif, removeMetadata } from "../src/index.ts";
-import { bytesOf, concat, contains } from "./helpers.ts";
+import {
+  CorruptFileError,
+  removeMetadata,
+  removeMetadataStream,
+} from "../src/index.ts";
+import { bytesOf, concat, contains, readAll, streamOf } from "./helpers.ts";
 
 const enc = new TextEncoder();
 
@@ -83,17 +87,23 @@ function walkAll(bytes: Uint8Array): string[] {
       const type = fourcc(pos);
       const size = view.getUint32(pos + 4, true);
       const next = pos + 8 + size + (size % 2);
-      if (next > end)
+      if (next > end) {
         throw new Error(`chunk ${type} at ${pos} runs past its parent`);
+      }
       seen.push(type === "LIST" ? `LIST ${fourcc(pos + 8)}` : type);
-      if (type === "LIST") walk(pos + 12, pos + 8 + size);
+      if (type === "LIST") {
+        walk(pos + 12, pos + 8 + size);
+      }
       pos = next;
     }
-    if (pos !== end) throw new Error(`chunks don't end exactly at ${end}`);
+    if (pos !== end) {
+      throw new Error(`chunks don't end exactly at ${end}`);
+    }
   }
 
-  if (view.getUint32(4, true) !== bytes.length - 8)
+  if (view.getUint32(4, true) !== bytes.length - 8) {
     throw new Error("RIFF size doesn't match the file");
+  }
   walk(12, bytes.length);
   return seen;
 }
@@ -196,14 +206,23 @@ describe("AVI: data after the end", () => {
   const movie = () => list("movi", chunk("00dc", new Uint8Array(20)));
 
   // Shorter and longer than a chunk header
-  test.each(["abc", "SECRET-TRAILER"])("cuts it off (%s)", async (text) => {
-    const input = riff("AVI ", movie());
-    expect(await clean(concat(input, enc.encode(text)))).toEqual(input);
+  test.each(["abc", "SECRET-TRAILER"])("overwrites it (%s)", async (text) => {
+    for (const file of [
+      riff("AVI ", movie()),
+      concat(riff("AVI ", movie()), riff("AVIX", movie())),
+    ]) {
+      const out = await clean(concat(file, enc.encode(text)));
+
+      expect(out.length).toBe(file.length + text.length);
+      expect(out.subarray(0, file.length)).toEqual(file);
+      expect(contains(out, text)).toBe(false);
+    }
   });
 
-  test("cuts it off after the last AVIX block", async () => {
-    const input = concat(riff("AVI ", movie()), riff("AVIX", movie()));
-    expect(await clean(concat(input, enc.encode("SECRET")))).toEqual(input);
+  // The main RIFF size is too small, so the index would count as extra data
+  test("throws when an index follows the end", async () => {
+    const input = concat(riff("AVI ", movie()), chunk("idx1", "12345678"));
+    await expect(clean(input)).rejects.toThrow(CorruptFileError);
   });
 
   test("metadata in the last chunk still becomes JUNK", async () => {
@@ -213,7 +232,7 @@ describe("AVI: data after the end", () => {
 
   // 0: the recording was never finished, so the size was not filled in
   test.each([0, 4])(
-    "throws instead of cutting the video when the RIFF size is %i",
+    "throws instead of overwriting the video when the RIFF size is %i",
     async (size) => {
       const input = riff("AVI ", movie());
       new DataView(input.buffer).setUint32(4, size, true);
@@ -222,20 +241,30 @@ describe("AVI: data after the end", () => {
   );
 });
 
-describe("AVI: removeExif", () => {
-  test("AVI has no EXIF, so nothing changes", async () => {
-    const input = sampleAvi();
-    const out = await bytesOf(await removeExif(aviBlob(input)));
-
-    expect(out).toEqual(input);
-  });
-});
-
 function findBytes(haystack: Uint8Array, needle: Uint8Array): number {
   outer: for (let i = 0; i <= haystack.length - needle.length; i++) {
-    for (let j = 0; j < needle.length; j++)
-      if (haystack[i + j] !== needle[j]) continue outer;
+    for (let j = 0; j < needle.length; j++) {
+      if (haystack[i + j] !== needle[j]) {
+        continue outer;
+      }
+    }
     return i;
   }
   return -1;
 }
+
+describe("AVI: removeMetadataStream", () => {
+  test.each([1, 3, 17, 4096])(
+    "gives the same bytes as removeMetadata in chunks of %i",
+    async (chunkSize) => {
+      const input = concat(sampleAvi(), enc.encode("SECRET-TRAILER"));
+      const expected = await bytesOf(await removeMetadata(aviBlob(input)));
+
+      const out = await readAll(
+        removeMetadataStream(streamOf(input, chunkSize), input.length),
+      );
+      expect(out).toEqual(expected);
+      expect(contains(out, "SECRET")).toBe(false);
+    },
+  );
+});

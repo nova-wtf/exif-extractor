@@ -19,13 +19,24 @@ export type Segment = {
   length: number;
   dataOffset?: number;
   dataLength?: number;
+  /** JPEG: the rotation, which is kept */
+  orientation?: number;
+};
+
+/** `webpFlags` marks the byte that says which metadata a WebP has. `inspect` hides it. */
+export type FoundSegment = Segment & { webpFlags?: number };
+
+/** What a segment is overwritten with: `head`, then zeros, then `tail`. */
+export type Filler = {
+  head: Uint8Array<ArrayBuffer>;
+  tail?: Uint8Array<ArrayBuffer>;
 };
 
 export type Patch = {
   kind: SegmentType;
   offset: number;
   length: number;
-  bytes: Uint8Array<ArrayBuffer>;
+  parts: BlobPart[];
 };
 
 export interface Reader {
@@ -36,6 +47,7 @@ export interface Reader {
 export interface FormatHandler {
   name: Format;
   detect(head: Uint8Array): boolean;
-  findSegments(r: Reader): Promise<Segment[]>;
-  toPatches(r: Reader, selected: Segment[]): Patch[] | Promise<Patch[]>;
+  /** Must push a segment before reading anything after its start, or it can't stream. */
+  findSegments(r: Reader, segments?: FoundSegment[]): Promise<FoundSegment[]>;
+  filler(s: FoundSegment): Filler;
 }

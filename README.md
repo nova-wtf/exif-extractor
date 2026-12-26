@@ -4,23 +4,23 @@ Remove EXIF, XMP and other metadata from images and videos, in the browser and o
 
 - **No dependencies, no WebAssembly, no native code.** Plain TypeScript that runs anywhere `Blob` and `Uint8Array` exist: browsers, Web Workers, Node, Deno, Bun.
 - **No re-encoding.** The image and video data are never decoded or touched, so there's no quality loss and it's fast.
-- **Doesn't load files into memory.** It reads only small parts of the file. The result is built from slices of the original `Blob`, so a 4 GB video costs well under a megabyte of memory.
+- **Doesn't load files into memory.** It reads only small parts of the file. The result is built from slices of the original `Blob`, so a 2 GB video costs well under a megabyte of memory.
 - **Never modifies your input.** You get a new `Blob` back, or the same one if there was nothing to remove.
 
 ## Supported formats
 
-| Format          | Extensions                  | What's removed                                                                                   | How                                                |
-| --------------- | --------------------------- | ------------------------------------------------------------------------------------------------ | -------------------------------------------------- |
-| JPEG            | `.jpg` `.jpeg` `.jfif`      | EXIF, XMP, Extended XMP, IPTC, comments, vendor APP segments                                     | cut                                                |
-| PNG / APNG      | `.png`                      | EXIF, XMP, text chunks (`tEXt` `zTXt` `iTXt`), `tIME`, known vendor chunks, data after the image | cut                                                |
-| WebP            | `.webp`                     | EXIF, XMP, unknown chunks, data after the image                                                  | cut, and the RIFF size and VP8X flags are updated  |
-| AVI             | `.avi`                      | `INFO` list, XMP, stream names and stream data, recording date, data after the end               | overwritten with `JUNK`, data after the end is cut |
-| MP4 / MOV / 3GP | `.mp4` `.m4v` `.mov` `.3gp` | `udta` (GPS, make, model), `meta` (Apple metadata), XMP, creation dates                          | overwritten with `free`, dates with zeros          |
-| WebM / MKV      | `.webm` `.mkv`              | `Tags`, `DateUTC`, `Title`, `SegmentUUID`, `SegmentFilename`, track names                        | overwritten with `Void`                            |
+| Format          | Extensions                  | What's removed                                                                                   | Overwritten with                        |
+| --------------- | --------------------------- | ------------------------------------------------------------------------------------------------ | --------------------------------------- |
+| JPEG            | `.jpg` `.jpeg` `.jfif`      | EXIF, XMP, Extended XMP, IPTC, comments, vendor APP segments                                     | an empty comment                        |
+| PNG / APNG      | `.png`                      | EXIF, XMP, text chunks (`tEXt` `zTXt` `iTXt`), `tIME`, known vendor chunks, data after the image | `juNk`, data after the image with zeros |
+| WebP            | `.webp`                     | EXIF, XMP, unknown chunks, data after the image                                                  | `JUNK`, and the VP8X flags are cleared  |
+| AVI             | `.avi`                      | `INFO` list, XMP, stream names and stream data, recording date, data after the end               | `JUNK`                                  |
+| MP4 / MOV / 3GP | `.mp4` `.m4v` `.mov` `.3gp` | `udta` (GPS, make, model), `meta` (Apple metadata), XMP, creation dates                          | `free`, dates with zeros                |
+| WebM / MKV      | `.webm` `.mkv`              | `Tags`, `DateUTC`, `Title`, `SegmentUUID`, `SegmentFilename`, track names                        | `Void`                                  |
 
 Formats are detected from the file's bytes, never from its name or MIME type.
 
-**Cut** means the metadata is removed and the file gets smaller. **Overwritten** means it's replaced by a filler block of the same size that every reader skips. Video formats store byte positions of their frames, so removing bytes would break playback; overwriting keeps every position the same.
+**The file always keeps its size.** Metadata is overwritten with a filler block that readers skip. Video formats store byte positions of their frames, so removing bytes would break playback. It also means you know the size of the result before you start, for example for an upload.
 
 The parts a file needs to display correctly are always kept: ICC color profiles, JFIF and Adobe headers, PNG transparency and color chunks, animation data, and all video and audio headers.
 
@@ -44,15 +44,19 @@ const clean = await removeMetadata(file); // File or Blob in, Blob out
 
 This is what you want for privacy: it removes GPS, device info, dates, author names, comments and everything else the format handlers know about.
 
-### Remove only EXIF
+### Clean a file while it streams
 
 ```ts
-import { removeExif } from "@nova-wtf/exif-extractor";
+import { removeMetadataStream } from "@nova-wtf/exif-extractor";
 
-const withoutExif = await removeExif(file);
+const clean = removeMetadataStream(stream, size); // ReadableStream in, ReadableStream out
 ```
 
-Only EXIF is removed; XMP, comments and other metadata stay. Note that **XMP can contain GPS too**, so use `removeMetadata` if the goal is privacy.
+For uploads you don't want to hold in memory. It works for every supported format and gives exactly the same bytes as `removeMetadata`. `size` is the exact length of the input in bytes, for example from `Content-Length`. The output has the same length.
+
+An unknown format gives an `UnsupportedFormatError` before anything is sent.
+
+**If the stream fails, throw away what you already received.** A broken file, or a stream that is shorter or longer than `size`, is only noticed on the way, after the first bytes were sent.
 
 ### See what's in a file
 
@@ -67,7 +71,7 @@ const { format, segments } = await inspect(file);
 // ]
 ```
 
-Nothing is changed. Each segment has a `kind` (`"exif"`, `"xmp"`, `"exmp"`, `"iptc"`, `"comment"`, `"vendor"` or `"other"`), and its position and size in the file. Some also have `dataOffset` and `dataLength`, which say where the actual data is; both are optional.
+Nothing is changed. After `removeMetadata`, the filler is not listed, except in WebP files and where data after the end of a file was overwritten (both `"other"`). Each segment has a `kind` (`"exif"`, `"xmp"`, `"exmp"`, `"iptc"`, `"comment"`, `"vendor"` or `"other"`), and its position and size in the file. Some also have `dataOffset` and `dataLength`, which say where the actual data is; both are optional. A rotated JPEG also has `orientation`.
 
 ### Errors
 
@@ -98,7 +102,7 @@ try {
 | `CorruptFileError`       | `CORRUPT_FILE`       | the file is truncated, has impossible sizes, or hits a safety limit; has `format` and `offset` |
 | `ExifExtractorError`     |                      | base class of both                                                                             |
 
-A file is never returned half-processed: either you get a fully cleaned file, or an error.
+A file is never returned half-processed: either you get a fully cleaned file, or an error. The exception is `removeMetadataStream`, which can fail after it has sent part of the file.
 
 ## Examples
 
@@ -119,7 +123,7 @@ self.onmessage = async (e: MessageEvent<File>) => {
 };
 ```
 
-Strip first, then upload the result. If you upload in parts (multipart), split the **cleaned** Blob, since its size can differ from the original.
+Strip first, then upload the result. If you upload in parts (multipart), split the **cleaned** Blob.
 
 ### On the server
 
@@ -169,10 +173,10 @@ These are known and documented, not bugs:
 - **Orientation:** for JPEG, the rotation tag is kept and everything else in the EXIF is removed, so `inspect` still lists a small `exif` segment for rotated photos. PNG and WebP don't keep it.
 - **HEIC / AVIF are not supported yet.** Their metadata is stored differently from MP4 (as items inside `meta`), so they're rejected with `UnsupportedFormatError` instead of being damaged.
 - **JPEG trailers are not checked.** Extra data after the end of the image, such as Google/Samsung Motion Photos (a short MP4 with audio) or MPF secondary images, keeps its own metadata.
-- **JPEGs with a second picture** (MPF, such as HDR gain maps): the index that points to it is not updated, so viewers may not find the second picture after cleaning.
 - **GPS stored as a video track** (GoPro, DJI drones) is not removed. Only box-level metadata is.
 - **MP4 track names** are kept. Some cameras write their brand there.
-- **Very large metadata blocks** in MP4, AVI and MKV files are replaced in memory, so limit the size of untrusted uploads.
+- **Bun copies the whole file into memory** when it builds the result, so limit the size of untrusted uploads. `removeMetadataStream` doesn't have this problem.
+- **Files over 4 GB in Node:** Node's `Blob` can't handle them. It can crash the process or cut the file short without an error, so use `removeMetadataStream` instead.
 - **Live WebM recordings:** metadata written after the first unknown-size Cluster is not found.
 - **WebM/MKV headers:** the EBML header is expected in the common layout (1-byte sizes), which is what ffmpeg, browsers and mkvmerge write. Other layouts are rejected rather than guessed.
 - **MKV attachments and chapters** are kept, including their names and titles.

@@ -2,20 +2,20 @@
  * SPDX-License-Identifier: PolyForm-Shield-1.0.0
  * Copyright (c) 2026 Arda Emek and Lorns Hanna (https://nova.wtf)
  */
-import { describe, expect, test, vi } from "vitest";
-import { removeExif } from "../src/index.ts";
+import { describe, expect, test } from "vitest";
+import { removeMetadata } from "../src/index.ts";
 import { blob, exif, makeJpeg } from "./helpers.ts";
 
-describe("removeExif: general", () => {
+describe("removeMetadata: general", () => {
   test("keeps the MIME type", async () => {
-    const out = await removeExif(blob(makeJpeg(exif()), "image/jpeg"));
+    const out = await removeMetadata(blob(makeJpeg(exif()), "image/jpeg"));
     expect(out.type).toBe("image/jpeg");
   });
 
   test("does not change the input", async () => {
     const input = makeJpeg(exif());
     const before = input.slice();
-    await removeExif(blob(input, "image/jpeg"));
+    await removeMetadata(blob(input, "image/jpeg"));
     expect(input).toEqual(before);
   });
 
@@ -28,11 +28,12 @@ describe("removeExif: general", () => {
         super([]);
       }
     }
-    vi.stubGlobal("Blob", EmptyBlob);
+    const original = globalThis.Blob;
+    globalThis.Blob = EmptyBlob;
     try {
-      await expect(removeExif(input)).rejects.toThrow("Bun.file");
+      await expect(removeMetadata(input)).rejects.toThrow("Bun.file");
     } finally {
-      vi.unstubAllGlobals();
+      globalThis.Blob = original;
     }
   });
 });

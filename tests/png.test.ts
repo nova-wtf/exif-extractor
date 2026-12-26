@@ -3,7 +3,7 @@
  * Copyright (c) 2026 Arda Emek and Lorns Hanna (https://nova.wtf)
  */
 import { describe, expect, test } from "vitest";
-import { CorruptFileError, removeMetadata } from "../src/index.ts";
+import { CorruptFileError, inspect, removeMetadata } from "../src/index.ts";
 import {
   blob,
   bytesOf,
@@ -11,19 +11,13 @@ import {
   contains,
   makePng,
   pngChunk,
+  pngFiller,
   strip,
 } from "./helpers.ts";
 
-describe("removeExif: PNG", () => {
+describe("removeMetadata: PNG EXIF", () => {
   const idat = pngChunk("IDAT", new Uint8Array(30));
-  const text = pngChunk("tEXt", "Author\0KEEP-AUTHOR");
-
-  test("removes eXIf, keeps everything else", async () => {
-    const out = await strip(
-      makePng(pngChunk("eXIf", "MM\0*SECRET-GPS"), text, idat),
-    );
-    expect(out).toEqual(makePng(text, idat));
-  });
+  const exif = pngChunk("eXIf", "MM\0*SECRET-GPS");
 
   test("removes the old lowercase exIf chunk too", async () => {
     const out = await strip(makePng(pngChunk("exIf", "MM\0*SECRET-GPS"), idat));
@@ -31,8 +25,8 @@ describe("removeExif: PNG", () => {
   });
 
   test("finds eXIf even when it comes after the image data", async () => {
-    const out = await strip(makePng(idat, pngChunk("eXIf", "MM\0*SECRET-GPS")));
-    expect(out).toEqual(makePng(idat));
+    const out = await strip(makePng(idat, exif));
+    expect(out).toEqual(makePng(idat, pngFiller(exif)));
   });
 });
 
@@ -54,37 +48,45 @@ describe("removeMetadata: PNG", () => {
   ];
 
   test("removes all metadata and keeps exactly the image chunks", async () => {
-    const out = await clean(
-      makePng(
-        pngChunk("eXIf", "MM\0*SECRET"),
-        pngChunk("tEXt", "Author\0SECRET"),
-        pngChunk("zTXt", "Comment\0\0SECRET"),
-        pngChunk("iTXt", "XML:com.adobe.xmp\0\0\0\0\0<x>SECRET</x>"),
-        pngChunk("iTXt", "Title\0\0\0\0\0SECRET"),
-        pngChunk("tIME", new Uint8Array(7)),
-        pngChunk("iDOT", "SECRET"),
-        ...kept,
-        pngChunk("tEXt", "Comment\0SECRET"), // after the image data
-      ),
+    const removed = [
+      pngChunk("eXIf", "MM\0*SECRET"),
+      pngChunk("tEXt", "Author\0SECRET"),
+      pngChunk("zTXt", "Comment\0\0SECRET"),
+      pngChunk("iTXt", "XML:com.adobe.xmp\0\0\0\0\0<x>SECRET</x>"),
+      pngChunk("iTXt", "Title\0\0\0\0\0SECRET"),
+      pngChunk("tIME", new Uint8Array(7)),
+      pngChunk("iDOT", "SECRET"),
+    ];
+    const last = pngChunk("tEXt", "Comment\0SECRET"); // after the image data
+    const out = await clean(makePng(...removed, ...kept, last));
+    expect(out).toEqual(
+      makePng(...removed.map(pngFiller), ...kept, pngFiller(last)),
     );
-    expect(out).toEqual(makePng(...kept));
+
+    const { segments } = await inspect(blob(new Uint8Array(out), "image/png"));
+    expect(segments).toEqual([]);
   });
+
+  // Data shorter than 4 bytes uses fixed CRCs
+  test.each([0, 1, 2, 3, 4, 5])(
+    "filler for %i bytes of data",
+    async (length) => {
+      const chunk = pngChunk("tEXt", new Uint8Array(length).fill(0x41));
+      expect(await clean(makePng(chunk))).toEqual(makePng(pngFiller(chunk)));
+    },
+  );
 
   test("a PNG without metadata comes back byte-for-byte the same", async () => {
     const input = makePng(...kept);
     expect(await clean(input)).toEqual(input);
   });
 
-  test("removes data after the end of the image", async () => {
+  test("zeroes data after the end of the image", async () => {
     const extra = new TextEncoder().encode("SECRET");
-    const input = makePng(pngChunk("tEXt", "Author\0SECRET"), ...kept);
-    expect(await clean(concat(input, extra))).toEqual(makePng(...kept));
-  });
-
-  test("removeExif keeps data after the end of the image", async () => {
-    const extra = new TextEncoder().encode("KEEP");
-    const input = concat(makePng(pngChunk("eXIf", "MM\0*"), ...kept), extra);
-    expect(await strip(input)).toEqual(concat(makePng(...kept), extra));
+    const text = pngChunk("tEXt", "Author\0SECRET");
+    expect(await clean(concat(makePng(text, ...kept), extra))).toEqual(
+      concat(makePng(pngFiller(text), ...kept), new Uint8Array(6)),
+    );
   });
 
   test("throws CorruptFileError for a truncated file", async () => {

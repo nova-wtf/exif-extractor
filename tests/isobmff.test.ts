@@ -6,9 +6,9 @@
 import { describe, expect, test } from "vitest";
 import { CorruptFileError, UnsupportedFormatError } from "../src/errors.ts";
 import { isobmff } from "../src/formats/isobmff.ts";
-import { inspect, removeExif, removeMetadata } from "../src/index.ts";
+import { inspect, removeMetadata, removeMetadataStream } from "../src/index.ts";
 import { createReader } from "../src/reader.ts";
-import { bytesOf, concat, contains } from "./helpers.ts";
+import { bytesOf, concat, contains, readAll, streamOf } from "./helpers.ts";
 
 const enc = new TextEncoder();
 
@@ -81,13 +81,18 @@ function walkAll(bytes: Uint8Array): string[] {
     while (pos < end) {
       const size = view.getUint32(pos);
       const type = typeAt(bytes, pos);
-      if (size < 8 || pos + size > end)
+      if (size < 8 || pos + size > end) {
         throw new Error(`box ${type} at ${pos} has a bad size`);
+      }
       seen.push(type);
-      if (type === "moov" || type === "trak") walk(pos + 8, pos + size);
+      if (type === "moov" || type === "trak") {
+        walk(pos + 8, pos + size);
+      }
       pos += size;
     }
-    if (pos !== end) throw new Error(`boxes don't end exactly at ${end}`);
+    if (pos !== end) {
+      throw new Error(`boxes don't end exactly at ${end}`);
+    }
   }
 
   walk(0, bytes.length);
@@ -102,6 +107,18 @@ describe("ISOBMFF: detect", () => {
       expect(isobmff.detect(ftyp(brand))).toBe(true);
     }
   });
+
+  // iPhone Live Photos start with "wide", old QuickTime files with "moov" or "mdat"
+  test.each(["wide", "moov", "mdat"])(
+    "cleans a MOV that starts with %s instead of ftyp",
+    async (type) => {
+      const movie = box("moov", box("udta", "SECRET"));
+      const input = concat(box(type, new Uint8Array(0)), movie);
+      const out = await bytesOf(await removeMetadata(mp4Blob(input)));
+      expect(out.length).toBe(input.length);
+      expect(contains(out, "SECRET")).toBe(false);
+    },
+  );
 
   test("rejects HEIC / AVIF / CR3 (their meta box is the image itself)", () => {
     for (const brand of [
@@ -123,7 +140,7 @@ describe("ISOBMFF: detect", () => {
     }
   });
 
-  test("rejects files without ftyp at bytes 4–7", () => {
+  test("rejects files that start with something else", () => {
     expect(isobmff.detect(new Uint8Array(16))).toBe(false);
   });
 });
@@ -212,7 +229,7 @@ describe("ISOBMFF: findSegments", () => {
   });
 });
 
-// removeMetadata / removeExif
+// removeMetadata
 
 describe("ISOBMFF: removeMetadata", () => {
   test("removes GPS, Apple metadata, track metadata and XMP", async () => {
@@ -284,15 +301,6 @@ describe("ISOBMFF: removeMetadata", () => {
   });
 });
 
-describe("ISOBMFF: removeExif", () => {
-  test("MP4 has no EXIF, so nothing changes", async () => {
-    const input = sampleMp4();
-    const out = await bytesOf(await removeExif(mp4Blob(input)));
-
-    expect(out).toEqual(input);
-  });
-});
-
 describe("ISOBMFF: dates", () => {
   // Content of mvhd/tkhd/mdhd: version, flags, creation + modification time, rest.
   // Version 0 stores each time in 4 bytes, version 1 in 8.
@@ -355,12 +363,6 @@ describe("ISOBMFF: dates", () => {
     expect(out).toEqual(file(0, box("free", new Uint8Array(6))));
   });
 
-  test("removeExif keeps the dates", async () => {
-    const input = movie(0, 0xd5);
-    const out = await bytesOf(await removeExif(mp4Blob(input)));
-    expect(out).toEqual(input);
-  });
-
   test("throws CorruptFileError when the box is too small for its dates", async () => {
     const file = concat(ftyp(), box("moov", box("mvhd", new Uint8Array(6))));
     await expect(find(file)).rejects.toThrow(CorruptFileError);
@@ -393,4 +395,29 @@ describe("ISOBMFF: HEIF images with an unlisted brand", () => {
     const out = await bytesOf(await removeMetadata(mp4Blob(file)));
     expect(walkAll(out)).toEqual(["ftyp", "moov", "free"]);
   });
+});
+
+// removeMetadataStream
+
+describe("ISOBMFF: removeMetadataStream", () => {
+  test.each([1, 3, 17, 4096])(
+    "gives the same bytes as removeMetadata in chunks of %i",
+    async (chunkSize) => {
+      const input = concat(
+        sampleMp4(),
+        bigBox("udta", enc.encode("SECRET-BIG".repeat(50))),
+        box("moov", box("mvhd", new Uint8Array(100).fill(1, 4))), // dates
+      );
+      const before = input.slice();
+      const expected = await bytesOf(await removeMetadata(mp4Blob(input)));
+
+      const out = await readAll(
+        removeMetadataStream(streamOf(input, chunkSize), input.length),
+      );
+
+      expect(out).toEqual(expected);
+      expect(contains(out, "SECRET")).toBe(false);
+      expect(input).toEqual(before);
+    },
+  );
 });

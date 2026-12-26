@@ -3,7 +3,7 @@
  * Copyright (c) 2026 Arda Emek and Lorns Hanna (https://nova.wtf)
  */
 import { CorruptFileError, UnsupportedFormatError } from "../errors.js";
-import type { FormatHandler, Segment } from "../types.js";
+import type { FormatHandler } from "../types.js";
 import { checkPrefix, fourcc, readUint32BE } from "../utils.js";
 
 const containers = new Set(["moov", "trak", "mdia"]);
@@ -28,6 +28,7 @@ const excludedBrands = new Set([
   "crx ",
 ]);
 
+const oldMovBoxes = new Set(["wide", "mdat", "moov"]);
 const freeHeader = new TextEncoder().encode("free");
 
 const xmpUuid = new Uint8Array([
@@ -39,11 +40,9 @@ export const isobmff: FormatHandler = {
   name: "isobmff",
   detect: (h) =>
     h.length >= 12 &&
-    fourcc(h, 4) === "ftyp" &&
-    !excludedBrands.has(fourcc(h, 8)),
-  async findSegments(r) {
-    const segments: Segment[] = [];
-
+    (oldMovBoxes.has(fourcc(h, 4)) ||
+      (fourcc(h, 4) === "ftyp" && !excludedBrands.has(fourcc(h, 8)))),
+  async findSegments(r, segments = []) {
     let pos = 0;
     for (let i = 0; i < 100_000; i++) {
       // End of metadata
@@ -51,7 +50,8 @@ export const isobmff: FormatHandler = {
         return segments;
       }
 
-      const header = await r.read(pos, 16);
+      // Box header, plus the meta handler or uuid id
+      const header = await r.read(pos, 40);
       if (header.length < 8) {
         throw new CorruptFileError("truncated file", "isobmff", pos);
       }
@@ -86,16 +86,14 @@ export const isobmff: FormatHandler = {
       }
 
       if (type === "meta") {
-        const handler = await r.read(pos + headerSize + 20, 4);
-        if (fourcc(handler) === "pict") {
+        if (fourcc(header, headerSize + 20) === "pict") {
           throw new UnsupportedFormatError("isobmff: HEIF image");
         }
         segments.push({ kind: "comment", offset: pos, length: size });
       }
 
       if (type === "uuid") {
-        const id = await r.read(pos + headerSize, 16);
-        if (checkPrefix(id, xmpUuid)) {
+        if (checkPrefix(header.subarray(headerSize), xmpUuid)) {
           segments.push({ kind: "xmp", offset: pos, length: size });
         }
       }
@@ -120,15 +118,14 @@ export const isobmff: FormatHandler = {
 
     throw new CorruptFileError("too many boxes", "isobmff");
   },
-  toPatches: (_r, selected) =>
-    selected.map((s) => {
-      const bytes = new Uint8Array(s.length);
+  filler(s) {
+    if (s.kind === "other") {
+      return { head: new Uint8Array(0) }; // dates become zeros
+    }
 
-      if (s.kind !== "other") {
-        new DataView(bytes.buffer).setUint32(0, s.length);
-        bytes.set(freeHeader, 4);
-      }
-
-      return { kind: s.kind, offset: s.offset, length: s.length, bytes };
-    }),
+    const head = new Uint8Array(8);
+    new DataView(head.buffer).setUint32(0, s.length);
+    head.set(freeHeader, 4);
+    return { head };
+  },
 };
