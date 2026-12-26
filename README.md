@@ -9,14 +9,14 @@ Remove EXIF, XMP and other metadata from images and videos, in the browser and o
 
 ## Supported formats
 
-| Format          | Extensions                  | What's removed                                                                                   | Overwritten with                        |
-| --------------- | --------------------------- | ------------------------------------------------------------------------------------------------ | --------------------------------------- |
-| JPEG            | `.jpg` `.jpeg` `.jfif`      | EXIF, XMP, Extended XMP, IPTC, comments, vendor APP segments                                     | an empty comment                        |
-| PNG / APNG      | `.png`                      | EXIF, XMP, text chunks (`tEXt` `zTXt` `iTXt`), `tIME`, known vendor chunks, data after the image | `juNk`, data after the image with zeros |
-| WebP            | `.webp`                     | EXIF, XMP, unknown chunks, data after the image                                                  | `JUNK`, and the VP8X flags are cleared  |
-| AVI             | `.avi`                      | `INFO` list, XMP, stream names and stream data, recording date, data after the end               | `JUNK`                                  |
-| MP4 / MOV / 3GP | `.mp4` `.m4v` `.mov` `.3gp` | `udta` (GPS, make, model), `meta` (Apple metadata), XMP, creation dates                          | `free`, dates with zeros                |
-| WebM / MKV      | `.webm` `.mkv`              | `Tags`, `DateUTC`, `Title`, `SegmentUUID`, `SegmentFilename`, track names                        | `Void`                                  |
+| Format          | Extensions                  | What's removed                                                                                     | Overwritten with                        |
+| --------------- | --------------------------- | -------------------------------------------------------------------------------------------------- | --------------------------------------- |
+| JPEG            | `.jpg` `.jpeg` `.jfif`      | EXIF, XMP, Extended XMP, IPTC, comments, vendor APP segments                                       | an empty comment                        |
+| PNG / APNG      | `.png`                      | EXIF, XMP, text chunks (`tEXt` `zTXt` `iTXt`), `tIME`, known vendor chunks, data after the image   | `juNk`, data after the image with zeros |
+| WebP            | `.webp`                     | EXIF, XMP, unknown chunks, data after the image                                                    | `JUNK`, and the VP8X flags are cleared  |
+| AVI             | `.avi`                      | `INFO` list, XMP, stream names and stream data, recording date, unknown chunks, data after the end | `JUNK`                                  |
+| MP4 / MOV / 3GP | `.mp4` `.m4v` `.mov` `.3gp` | `udta` (GPS, make, model), `meta` (Apple metadata), XMP, Content Credentials, creation dates       | `free`, dates with zeros                |
+| WebM / MKV      | `.webm` `.mkv`              | `Tags`, `DateUTC`, `Title`, `SegmentUUID`, `SegmentFilename`, track names                          | `Void`                                  |
 
 Formats are detected from the file's bytes, never from its name or MIME type.
 
@@ -71,7 +71,7 @@ const { format, segments } = await inspect(file);
 // ]
 ```
 
-Nothing is changed. After `removeMetadata`, the filler is not listed, except in WebP files and where data after the end of a file was overwritten (both `"other"`). Each segment has a `kind` (`"exif"`, `"xmp"`, `"exmp"`, `"iptc"`, `"comment"`, `"vendor"` or `"other"`), and its position and size in the file. Some also have `dataOffset` and `dataLength`, which say where the actual data is; both are optional. A rotated JPEG also has `orientation`.
+Nothing is changed. After `removeMetadata`, the filler is not listed, except in WebP and AVI files and where data after the end of a file was overwritten (both `"other"`). Each segment has a `kind` (`"exif"`, `"xmp"`, `"exmp"`, `"iptc"`, `"comment"`, `"vendor"` or `"other"`), and its position and size in the file. Some also have `dataOffset` and `dataLength`, which say where the actual data is; both are optional. A rotated JPEG also has `orientation`.
 
 ### Errors
 
@@ -86,7 +86,8 @@ try {
   file = await removeMetadata(file);
 } catch (e) {
   if (e instanceof UnsupportedFormatError) {
-    // not a format this package handles (zip, pdf, HEIC, …): use the original
+    // not a format this package handles (zip, pdf, HEIC, …), so nothing was removed.
+    // Careful: a HEIC photo from an iPhone can contain GPS
   } else if (e instanceof CorruptFileError) {
     // the file claims to be a supported format but its structure is broken
     console.warn(e.format, e.offset, e.message);
@@ -143,6 +144,7 @@ export async function POST({ request }) {
     });
   } catch (e) {
     if (!(e instanceof UnsupportedFormatError)) throw e;
+    // The original is stored. Careful: a HEIC photo from an iPhone can contain GPS
   }
 
   // … store `file`
@@ -173,7 +175,9 @@ These are known and documented, not bugs:
 - **Orientation:** for JPEG, the rotation tag is kept and everything else in the EXIF is removed, so `inspect` still lists a small `exif` segment for rotated photos. PNG and WebP don't keep it.
 - **HEIC / AVIF are not supported yet.** Their metadata is stored differently from MP4 (as items inside `meta`), so they're rejected with `UnsupportedFormatError` instead of being damaged.
 - **JPEG trailers are not checked.** Extra data after the end of the image, such as Google/Samsung Motion Photos (a short MP4 with audio) or MPF secondary images, keeps its own metadata.
-- **GPS stored as a video track** (GoPro, DJI drones) is not removed. Only box-level metadata is.
+- **JPEG metadata between scans is not found.** The search stops where the image data starts. Progressive JPEGs have several blocks of image data, and a comment between them is kept. This is rare.
+- **GPS stored as a video track** (GoPro, DJI drones) or **between the video frames** (many dashcams) is not removed. Only box-level metadata is.
+- **Other MP4 boxes** that aren't in the table are kept, such as `free` and unknown `uuid` boxes. Some cameras write their own data there.
 - **MP4 track names** are kept. Some cameras write their brand there.
 - **Bun copies the whole file into memory** when it builds the result, so limit the size of untrusted uploads. `removeMetadataStream` doesn't have this problem.
 - **Files over 4 GB in Node:** Node's `Blob` can't handle them. It can crash the process or cut the file short without an error, so use `removeMetadataStream` instead.
