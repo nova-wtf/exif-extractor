@@ -44,6 +44,7 @@ export const ebml: FormatHandler = {
     if ((tempHeader[0]! & 0x80) === 0 || tempHeader[0] === 0xff) {
       throw new UnsupportedFormatError("ebml: unsupported EBML header size");
     }
+
     const headerSize = tempHeader[0]! & 0x7f;
 
     // Getting file type
@@ -115,6 +116,7 @@ export const ebml: FormatHandler = {
         if (id === cluster) {
           return segments;
         }
+
         throw new CorruptFileError("invalid element size", "ebml", pos);
       }
 
@@ -159,6 +161,7 @@ export function vintLength(
       }
     }
   }
+
   throw new CorruptFileError("invalid VINT", "ebml", offset);
 }
 

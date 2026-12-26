@@ -90,10 +90,12 @@ function walkAll(bytes: Uint8Array): string[] {
       if (next > end) {
         throw new Error(`chunk ${type} at ${pos} runs past its parent`);
       }
+
       seen.push(type === "LIST" ? `LIST ${fourcc(pos + 8)}` : type);
       if (type === "LIST") {
         walk(pos + 12, pos + 8 + size);
       }
+
       pos = next;
     }
     if (pos !== end) {
@@ -104,6 +106,7 @@ function walkAll(bytes: Uint8Array): string[] {
   if (view.getUint32(4, true) !== bytes.length - 8) {
     throw new Error("RIFF size doesn't match the file");
   }
+
   walk(12, bytes.length);
   return seen;
 }

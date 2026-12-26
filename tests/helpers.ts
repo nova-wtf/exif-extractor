@@ -176,6 +176,7 @@ export function streamOf(bytes: Uint8Array, chunkSize: number) {
       if (pos >= bytes.length) {
         return c.close();
       }
+
       c.enqueue(bytes.subarray(pos, pos + chunkSize));
       pos += chunkSize;
     },
@@ -192,6 +193,7 @@ export async function readAll(
     if (done) {
       return concat(...parts);
     }
+
     parts.push(value);
   }
 }

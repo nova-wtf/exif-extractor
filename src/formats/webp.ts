@@ -41,6 +41,7 @@ export const webp: FormatHandler = {
         if (end < r.size) {
           segments.push({ kind: "other", offset: end, length: r.size - end });
         }
+
         return segments;
       }
 

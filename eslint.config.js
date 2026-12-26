@@ -9,6 +9,10 @@ export default [
     plugins: { headers },
     rules: {
       curly: ["error", "all"],
+      "padding-line-between-statements": [
+        "error",
+        { blankLine: "always", prev: "if", next: "*" },
+      ],
       "headers/header-format": [
         "error",
         {

@@ -19,6 +19,7 @@ function vint(size: number): Uint8Array {
   if (size <= 126) {
     return new Uint8Array([0x80 | size]);
   }
+
   const out = new Uint8Array(8);
   out[0] = 0x01;
   let n = size;
@@ -173,10 +174,12 @@ function walkAll(bytes: Uint8Array): string[] {
       if (next > end) {
         throw new Error(`element ${id} at ${pos} runs past its parent`);
       }
+
       seen.push(id);
       if (MASTERS.has(id)) {
         walk(pos + idLen + sizeLen, next);
       }
+
       pos = next;
     }
     if (pos !== end) {

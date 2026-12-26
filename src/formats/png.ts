@@ -124,6 +124,7 @@ export const png: FormatHandler = {
       head.set(crcReset, 8);
       crc.setUint32(0, 0xffffffff);
     }
+
     return { head, tail };
   },
 };

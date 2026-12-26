@@ -84,10 +84,12 @@ function walkAll(bytes: Uint8Array): string[] {
       if (size < 8 || pos + size > end) {
         throw new Error(`box ${type} at ${pos} has a bad size`);
       }
+
       seen.push(type);
       if (type === "moov" || type === "trak") {
         walk(pos + 8, pos + size);
       }
+
       pos += size;
     }
     if (pos !== end) {

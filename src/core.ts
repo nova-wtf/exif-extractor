@@ -28,5 +28,6 @@ export async function findHandler(r: Reader): Promise<FormatHandler> {
   if (!handler) {
     throw new UnsupportedFormatError("unsupported format");
   }
+
   return handler;
 }

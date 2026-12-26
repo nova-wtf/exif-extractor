@@ -67,6 +67,7 @@ export const jpeg: FormatHandler = {
           if (!checkPrefix(content, jfifHeader)) {
             wipe("other");
           }
+
           break;
         }
 
@@ -99,6 +100,7 @@ export const jpeg: FormatHandler = {
           } else {
             wipe("other");
           }
+
           break;
         }
 
@@ -110,6 +112,7 @@ export const jpeg: FormatHandler = {
           ) {
             wipe("vendor");
           }
+
           break;
         }
 
@@ -138,6 +141,7 @@ export const jpeg: FormatHandler = {
           if (!checkPrefix(content, adobeHeader)) {
             wipe("other");
           }
+
           break;
         }
 
@@ -148,6 +152,7 @@ export const jpeg: FormatHandler = {
           if (segment.subarray(4).some((b) => b !== 0)) {
             wipe("comment");
           }
+
           break;
         }
       }

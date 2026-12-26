@@ -48,6 +48,7 @@ export const avi: FormatHandler = {
           if (end > r.size) {
             throw new CorruptFileError("truncated file", "avi", blockStart);
           }
+
           pos = blockStart + 12;
           continue;
         }

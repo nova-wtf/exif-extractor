@@ -70,6 +70,7 @@ describe("real files", () => {
       if (name.endsWith(".webp")) {
         expected[20]! &= ~0x0c; // the EXIF and XMP flags are cleared too
       }
+
       expect(same(out, expected)).toBe(true);
 
       const streamed = await readAll(

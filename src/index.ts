@@ -55,6 +55,7 @@ export function removeMetadataStream(
     if (cancelled) {
       throw new Error("cancelled");
     }
+
     controller.enqueue(chunk);
   }
 

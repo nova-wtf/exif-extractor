@@ -10,6 +10,7 @@ function checkRange(offset: number, length: number): void {
   if (!Number.isInteger(offset) || offset < 0) {
     throw new RangeError(`invalid offset: ${offset}`);
   }
+
   if (!Number.isInteger(length) || length < 0) {
     throw new RangeError(`invalid length: ${length}`);
   }
@@ -128,6 +129,7 @@ export function createStreamReader(
       if (n === 0) {
         continue; // empty chunk
       }
+
       await send(patch(buf.subarray(0, n), start));
       buf = buf.subarray(n);
       start += n;
@@ -141,6 +143,7 @@ export function createStreamReader(
       if (offset < start) {
         throw new Error("a stream can't be read backwards");
       }
+
       await sendUntil(offset);
 
       const end = Math.min(offset + length, size);
@@ -151,6 +154,7 @@ export function createStreamReader(
         if (done) {
           break;
         }
+
         chunks.push(value);
         total += value.length;
       }
