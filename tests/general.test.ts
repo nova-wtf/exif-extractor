@@ -2,7 +2,7 @@
  * SPDX-License-Identifier: PolyForm-Shield-1.0.0
  * Copyright (c) 2026 Arda Emek and Lorns Hanna (https://nova.wtf)
  */
-import { describe, expect, test, vi } from "vitest";
+import { describe, expect, test } from "vitest";
 import { removeMetadata } from "../src/index.ts";
 import { blob, exif, makeJpeg } from "./helpers.ts";
 
@@ -28,11 +28,12 @@ describe("removeMetadata: general", () => {
         super([]);
       }
     }
-    vi.stubGlobal("Blob", EmptyBlob);
+    const original = globalThis.Blob;
+    globalThis.Blob = EmptyBlob;
     try {
       await expect(removeMetadata(input)).rejects.toThrow("Bun.file");
     } finally {
-      vi.unstubAllGlobals();
+      globalThis.Blob = original;
     }
   });
 });
