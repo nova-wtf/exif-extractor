@@ -78,7 +78,24 @@ describe("removeMetadata: WebP", () => {
         ...[exifChunk, xmpChunk, unknown].map(webpFiller),
       ),
     );
-    expect((await inspect(cleaned)).segments).toEqual([]);
+
+    // Our own filler is listed, because a JUNK chunk can also hold data
+    const { segments } = await inspect(cleaned);
+    expect(segments.map((s) => s.kind)).toEqual(["other", "other", "other"]);
+  });
+
+  test("overwrites a JUNK chunk that was already in the file", async () => {
+    const junk = webpChunk("JUNK", "SECRET");
+    const cleaned = await removeMetadata(blob(makeWebp(image, junk), ""));
+    expect(await bytesOf(cleaned)).toEqual(makeWebp(image, webpFiller(junk)));
+  });
+
+  test("cleaning twice gives the same result", async () => {
+    const once = await removeMetadata(
+      blob(makeWebp(vp8x(EXIF_FLAG), image, exifChunk), "image/webp"),
+    );
+    const twice = await removeMetadata(once);
+    expect(await bytesOf(twice)).toEqual(await bytesOf(once));
   });
 
   test("clears the flags when the metadata itself is missing", async () => {

@@ -71,7 +71,7 @@ const { format, segments } = await inspect(file);
 // ]
 ```
 
-Nothing is changed. After `removeMetadata`, the filler is not listed, except where data after the end of a file was overwritten (`"other"`). Each segment has a `kind` (`"exif"`, `"xmp"`, `"exmp"`, `"iptc"`, `"comment"`, `"vendor"` or `"other"`), and its position and size in the file. Some also have `dataOffset` and `dataLength`, which say where the actual data is; both are optional. A rotated JPEG also has `orientation`.
+Nothing is changed. After `removeMetadata`, the filler is not listed, except in WebP files and where data after the end of a file was overwritten (both `"other"`). Each segment has a `kind` (`"exif"`, `"xmp"`, `"exmp"`, `"iptc"`, `"comment"`, `"vendor"` or `"other"`), and its position and size in the file. Some also have `dataOffset` and `dataLength`, which say where the actual data is; both are optional. A rotated JPEG also has `orientation`.
 
 ### Errors
 

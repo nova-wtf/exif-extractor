@@ -13,16 +13,7 @@ const kinds = new Map<string, SegmentType>([
   ["EXIF", "exif"],
   ["XMP ", "xmp"],
 ]);
-const keep = new Set([
-  "VP8X",
-  "VP8 ",
-  "VP8L",
-  "ALPH",
-  "ANIM",
-  "ANMF",
-  "ICCP",
-  "JUNK", // filler
-]);
+const keep = new Set(["VP8X", "VP8 ", "VP8L", "ALPH", "ANIM", "ANMF", "ICCP"]);
 
 export const webp: FormatHandler = {
   name: "webp",
