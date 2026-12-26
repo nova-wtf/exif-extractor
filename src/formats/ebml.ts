@@ -52,9 +52,11 @@ export const ebml: FormatHandler = {
         throw new UnsupportedFormatError("ebml: no DocType in the EBML header");
       }
 
-      const header = await r.read(headerPos, 11);
+      const header = await r.read(headerPos, 16);
       if (!checkPrefix(header, docTypeHeader)) {
-        headerPos += 4;
+        const idLength = vintLength(header[0], headerPos);
+        const { value, length } = readVINT(header, idLength);
+        headerPos += idLength + length + value;
         continue;
       }
 
@@ -84,6 +86,12 @@ export const ebml: FormatHandler = {
 
       const segId = await r.read(pos, 16);
       const idLength = vintLength(segId[0], pos);
+
+      // IDs are at most 4 bytes, anything longer is garbage
+      if (idLength > 4) {
+        throw new CorruptFileError("invalid element ID", "ebml", pos);
+      }
+
       const { value: size, length: sizeLength } = readVINT(segId, idLength);
 
       const headerLength = idLength + sizeLength;
