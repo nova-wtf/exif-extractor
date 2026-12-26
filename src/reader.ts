@@ -77,14 +77,7 @@ export function createStreamReader(
       return false;
     }
 
-    if (buf.length === 0) {
-      buf = value;
-    } else {
-      const joined = new Uint8Array(buf.length + value.length);
-      joined.set(buf);
-      joined.set(value, buf.length);
-      buf = joined;
-    }
+    buf = value;
     return true;
   }
 
@@ -151,9 +144,24 @@ export function createStreamReader(
       await sendUntil(offset);
 
       const end = Math.min(offset + length, size);
-      while (start + buf.length < end) {
-        if (!(await receive())) {
+      const chunks = [buf];
+      let total = buf.length;
+      while (start + total < end) {
+        const { value, done } = await input.read();
+        if (done) {
           break;
+        }
+        chunks.push(value);
+        total += value.length;
+      }
+
+      // Joining once at the end keeps many tiny chunks fast
+      if (chunks.length > 1) {
+        buf = new Uint8Array(total);
+        let pos = 0;
+        for (const chunk of chunks) {
+          buf.set(chunk, pos);
+          pos += chunk.length;
         }
       }
 
