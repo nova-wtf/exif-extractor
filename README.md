@@ -54,7 +54,7 @@ const clean = removeMetadataStream(stream, size); // ReadableStream in, Readable
 
 For uploads you don't want to hold in memory. It works for every supported format and gives exactly the same bytes as `removeMetadata`. `size` is the exact length of the input in bytes, for example from `Content-Length`. The output has the same length.
 
-An unknown format gives an `UnsupportedFormatError` before anything is sent.
+An unknown format gives an `UnsupportedFormatError`. To let those files through instead, pass `{ allowUnsupported: true }` as the third argument. **They keep all their metadata**, including GPS in HEIC photos.
 
 **If the stream fails, throw away what you already received.** A broken file, or a stream that is shorter or longer than `size`, is only noticed on the way, after the first bytes were sent.
 

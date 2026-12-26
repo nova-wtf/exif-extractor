@@ -3,6 +3,7 @@
  * Copyright (c) 2026 Arda Emek and Lorns Hanna (https://nova.wtf)
  */
 import { findAllSegments, findHandler } from "./core.js";
+import { UnsupportedFormatError } from "./errors.js";
 import { applyPatches } from "./patch.js";
 import { createStreamReader } from "./reader.js";
 import type { FormatHandler, FoundSegment, Segment } from "./types.js";
@@ -39,6 +40,7 @@ export async function removeMetadata(input: Blob): Promise<Blob> {
 export function removeMetadataStream(
   input: ReadableStream<Uint8Array>,
   size: number,
+  { allowUnsupported = false } = {},
 ): ReadableStream<Uint8Array> {
   const source = input.getReader();
   let controller: ReadableStreamDefaultController<Uint8Array>;
@@ -67,8 +69,15 @@ export function removeMetadataStream(
       send,
     );
 
-    handler = await findHandler(reader);
-    await handler.findSegments(reader, segments);
+    try {
+      handler = await findHandler(reader);
+      await handler.findSegments(reader, segments);
+    } catch (error) {
+      if (!allowUnsupported || !(error instanceof UnsupportedFormatError)) {
+        throw error;
+      }
+    }
+
     await reader.finish();
     controller.close();
   }

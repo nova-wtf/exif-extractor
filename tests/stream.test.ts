@@ -66,6 +66,22 @@ describe("removeMetadataStream", () => {
     );
   });
 
+  test("allowUnsupported sends unknown formats unchanged", async () => {
+    const input = new Uint8Array(500).map((_, i) => i);
+    const out = removeMetadataStream(streamOf(input, 10), 500, {
+      allowUnsupported: true,
+    });
+    expect(await readAll(out)).toEqual(input);
+  });
+
+  test("allowUnsupported still rejects a broken file", async () => {
+    const input = concat(ftyp, box("mdat", 100).subarray(0, 50));
+    const out = removeMetadataStream(streamOf(input, 10), input.length, {
+      allowUnsupported: true,
+    });
+    await expect(readAll(out)).rejects.toThrow(CorruptFileError);
+  });
+
   const rotated = jpegSegment(
     0xe1,
     concat(

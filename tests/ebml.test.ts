@@ -235,6 +235,27 @@ describe("EBML: findSegments", () => {
     expect((await find(sampleWebm("matroska"))).length).toBe(5);
   });
 
+  test("works when the header starts with a checksum", async () => {
+    const header = el(
+      ID.EBML,
+      el([0xbf], new Uint8Array(4)), // CRC-32
+      el([0x42, 0x82], "matroska"),
+    );
+    const input = concat(header, el(ID.Segment, tags()));
+    const out = await bytesOf(await removeMetadata(new Blob([input])));
+    expect(out.length).toBe(input.length);
+    expect(contains(input, "SECRET-TAGS")).toBe(true);
+    expect(contains(out, "SECRET-TAGS")).toBe(false);
+  });
+
+  test("throws for garbage before the metadata, instead of missing it", async () => {
+    const garbage = new Uint8Array(20).fill(0x0a);
+    const input = concat(ebmlHeader(), elUnknown(ID.Segment, garbage, info()));
+    await expect(removeMetadata(new Blob([input]))).rejects.toThrow(
+      CorruptFileError,
+    );
+  });
+
   test("throws CorruptFileError for metadata cut off by the end of the file", async () => {
     const file = concat(ebmlHeader(), el(ID.Segment, tags())).slice(0, -4);
     await expect(find(file)).rejects.toThrow(CorruptFileError);
