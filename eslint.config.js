@@ -8,6 +8,7 @@ export default [
     languageOptions: { parser: tseslint.parser },
     plugins: { headers },
     rules: {
+      curly: ["error", "all"],
       "headers/header-format": [
         "error",
         {
