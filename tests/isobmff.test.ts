@@ -108,6 +108,18 @@ describe("ISOBMFF: detect", () => {
     }
   });
 
+  // iPhone Live Photos start with "wide", old QuickTime files with "moov" or "mdat"
+  test.each(["wide", "moov", "mdat"])(
+    "cleans a MOV that starts with %s instead of ftyp",
+    async (type) => {
+      const movie = box("moov", box("udta", "SECRET"));
+      const input = concat(box(type, new Uint8Array(0)), movie);
+      const out = await bytesOf(await removeMetadata(mp4Blob(input)));
+      expect(out.length).toBe(input.length);
+      expect(contains(out, "SECRET")).toBe(false);
+    },
+  );
+
   test("rejects HEIC / AVIF / CR3 (their meta box is the image itself)", () => {
     for (const brand of [
       "heic",
@@ -128,7 +140,7 @@ describe("ISOBMFF: detect", () => {
     }
   });
 
-  test("rejects files without ftyp at bytes 4–7", () => {
+  test("rejects files that start with something else", () => {
     expect(isobmff.detect(new Uint8Array(16))).toBe(false);
   });
 });

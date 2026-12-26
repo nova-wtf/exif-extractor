@@ -28,6 +28,7 @@ const excludedBrands = new Set([
   "crx ",
 ]);
 
+const oldMovBoxes = new Set(["wide", "mdat", "moov"]);
 const freeHeader = new TextEncoder().encode("free");
 
 const xmpUuid = new Uint8Array([
@@ -39,8 +40,8 @@ export const isobmff: FormatHandler = {
   name: "isobmff",
   detect: (h) =>
     h.length >= 12 &&
-    fourcc(h, 4) === "ftyp" &&
-    !excludedBrands.has(fourcc(h, 8)),
+    (oldMovBoxes.has(fourcc(h, 4)) ||
+      (fourcc(h, 4) === "ftyp" && !excludedBrands.has(fourcc(h, 8)))),
   async findSegments(r, segments = []) {
     let pos = 0;
     for (let i = 0; i < 100_000; i++) {
