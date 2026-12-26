@@ -3,7 +3,7 @@
  * Copyright (c) 2026 Arda Emek and Lorns Hanna (https://nova.wtf)
  */
 
-import { removeExif } from "../src/index.ts";
+import { removeMetadata } from "../src/index.ts";
 
 const enc = new TextEncoder();
 
@@ -28,7 +28,9 @@ export function contains(haystack: Uint8Array, text: string): boolean {
   const needle = enc.encode(text);
   outer: for (let i = 0; i <= haystack.length - needle.length; i++) {
     for (let j = 0; j < needle.length; j++) {
-      if (haystack[i + j] !== needle[j]) continue outer;
+      if (haystack[i + j] !== needle[j]) {
+        continue outer;
+      }
     }
     return true;
   }
@@ -39,7 +41,7 @@ export const blob = (bytes: Uint8Array<ArrayBuffer>, type: string) =>
   new Blob([bytes], { type });
 
 export async function strip(bytes: Uint8Array<ArrayBuffer>, type = "") {
-  return bytesOf(await removeExif(blob(bytes, type)));
+  return bytesOf(await removeMetadata(blob(bytes, type)));
 }
 
 // JPEG
@@ -79,6 +81,10 @@ export function makeJpeg(...segments: Uint8Array[]): Uint8Array<ArrayBuffer> {
   return concat(SOI, ...segments, SCAN, EOI);
 }
 
+/** What a removed JPEG segment becomes: a comment of the same size, only zeros. */
+export const jpegFiller = (segment: Uint8Array) =>
+  jpegSegment(0xfe, new Uint8Array(segment.length - 4));
+
 // PNG
 
 export const PNG_SIGNATURE = new Uint8Array([
@@ -95,6 +101,32 @@ export function pngChunk(
   new DataView(out.buffer).setUint32(0, body.length);
   out.set(enc.encode(type), 4);
   out.set(body, 8);
+  return out;
+}
+
+function crc32(bytes: Uint8Array): number {
+  let crc = 0xffffffff;
+  for (const byte of bytes) {
+    crc ^= byte;
+    for (let i = 0; i < 8; i++) {
+      crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+    }
+  }
+  return ~crc >>> 0;
+}
+
+/** What a removed PNG chunk becomes: a "juNk" chunk of the same size with a valid CRC. */
+export function pngFiller(chunk: Uint8Array): Uint8Array {
+  const data = new Uint8Array(chunk.length - 12);
+  if (data.length >= 4) {
+    data.set([0x64, 0x47, 0x80, 0x6c]);
+  }
+
+  const out = pngChunk("juNk", data);
+  new DataView(out.buffer).setUint32(
+    out.length - 4,
+    crc32(out.subarray(4, -4)),
+  );
   return out;
 }
 
@@ -123,6 +155,10 @@ export function webpChunk(
   return out;
 }
 
+/** What a removed WebP chunk becomes: a "JUNK" chunk of the same size, only zeros. */
+export const webpFiller = (chunk: Uint8Array) =>
+  webpChunk("JUNK", new Uint8Array(chunk.length - 8));
+
 /** A WebP built from the given chunks: "RIFF" + size + "WEBP" + chunks. */
 export function makeWebp(...chunks: Uint8Array[]): Uint8Array<ArrayBuffer> {
   const body = concat(enc.encode("WEBP"), ...chunks);
@@ -130,4 +166,32 @@ export function makeWebp(...chunks: Uint8Array[]): Uint8Array<ArrayBuffer> {
   head.set(enc.encode("RIFF"), 0);
   new DataView(head.buffer).setUint32(4, body.length, true);
   return concat(head, body);
+}
+
+/** A stream that gives `bytes` in chunks of `chunkSize`. */
+export function streamOf(bytes: Uint8Array, chunkSize: number) {
+  let pos = 0;
+  return new ReadableStream<Uint8Array>({
+    pull(c) {
+      if (pos >= bytes.length) {
+        return c.close();
+      }
+      c.enqueue(bytes.subarray(pos, pos + chunkSize));
+      pos += chunkSize;
+    },
+  });
+}
+
+export async function readAll(
+  stream: ReadableStream<Uint8Array>,
+): Promise<Uint8Array> {
+  const reader = stream.getReader();
+  const parts: Uint8Array[] = [];
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) {
+      return concat(...parts);
+    }
+    parts.push(value);
+  }
 }

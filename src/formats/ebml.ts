@@ -3,7 +3,7 @@
  * Copyright (c) 2026 Arda Emek and Lorns Hanna (https://nova.wtf)
  */
 import { CorruptFileError, UnsupportedFormatError } from "../errors.js";
-import type { FormatHandler, Segment, SegmentType } from "../types.js";
+import type { FormatHandler, SegmentType } from "../types.js";
 import { checkPrefix } from "../utils.js";
 
 const signature = new Uint8Array([0x1a, 0x45, 0xdf, 0xa3]);
@@ -32,9 +32,7 @@ const containers = new Set([
 export const ebml: FormatHandler = {
   name: "ebml",
   detect: (h) => h.length >= 8 && checkPrefix(h, signature),
-  async findSegments(r) {
-    const segments: Segment[] = [];
-
+  async findSegments(r, segments = []) {
     const tempHeader = await r.read(4, 1);
     if (tempHeader.length < 1) {
       throw new CorruptFileError("truncated file", "ebml", 4);
@@ -91,7 +89,9 @@ export const ebml: FormatHandler = {
       const headerLength = idLength + sizeLength;
 
       let id = 0;
-      for (let j = 0; j < idLength; j++) id = id * 256 + segId[j]!;
+      for (let j = 0; j < idLength; j++) {
+        id = id * 256 + segId[j]!;
+      }
 
       if (containers.has(id)) {
         pos += headerLength;
@@ -124,21 +124,18 @@ export const ebml: FormatHandler = {
 
     throw new CorruptFileError("too many elements", "ebml");
   },
-  toPatches: (_r, selected) =>
-    selected.map((s) => {
-      const bytes = new Uint8Array(s.length);
-      bytes[0] = 0xec; // Void
+  filler(s) {
+    const size = s.length - 2;
+    if (size <= 126) {
+      return { head: new Uint8Array([0xec, 0x80 | size]) }; // void
+    }
 
-      const size = s.length - 2;
-      if (size <= 126) {
-        bytes[1] = 0x80 | size; // 1-byte size
-      } else {
-        bytes[1] = 0x01; // 8-byte size
-        new DataView(bytes.buffer).setUint32(5, s.length - 9);
-      }
-
-      return { kind: s.kind, offset: s.offset, length: s.length, bytes };
-    }),
+    const head = new Uint8Array(9);
+    head[0] = 0xec; // Void
+    head[1] = 0x01; // 8-byte size
+    new DataView(head.buffer).setUint32(5, s.length - 9);
+    return { head };
+  },
 };
 
 export function vintLength(
@@ -147,7 +144,9 @@ export function vintLength(
 ): number {
   if (firstByte !== undefined) {
     for (let i = 0; i < 8; i++) {
-      if (firstByte & (0x80 >> i)) return i + 1;
+      if (firstByte & (0x80 >> i)) {
+        return i + 1;
+      }
     }
   }
   throw new CorruptFileError("invalid VINT", "ebml", offset);
@@ -158,19 +157,23 @@ export function readVINT(
   offset = 0,
 ): { value: number; length: number } {
   const first = bytes[offset];
-  if (first === undefined)
+  if (first === undefined) {
     throw new CorruptFileError("truncated VINT", "ebml", offset);
+  }
 
   const length = vintLength(first, offset);
-  if (offset + length > bytes.length)
+  if (offset + length > bytes.length) {
     throw new CorruptFileError("truncated VINT", "ebml", offset);
+  }
 
   let value = first & (0xff >> length); // first byte without the marker
   let allOnes = value === 0xff >> length;
   for (let i = 1; i < length; i++) {
     const b = bytes[offset + i]!;
     value = value * 256 + b;
-    if (b !== 0xff) allOnes = false;
+    if (b !== 0xff) {
+      allOnes = false;
+    }
   }
 
   return { value: allOnes ? -1 : value, length };

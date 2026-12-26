@@ -43,7 +43,9 @@ describe("reader: Blob cache", () => {
     const blob = new Blob([bytes]);
     const slice = vi.spyOn(blob, "slice");
     const r = createReader(blob);
-    for (let pos = 0; pos < 60_000; pos += 100) await r.read(pos, 8);
+    for (let pos = 0; pos < 60_000; pos += 100) {
+      await r.read(pos, 8);
+    }
     expect(slice).toHaveBeenCalledTimes(1);
   });
 });

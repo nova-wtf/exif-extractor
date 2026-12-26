@@ -3,7 +3,7 @@
  * Copyright (c) 2026 Arda Emek and Lorns Hanna (https://nova.wtf)
  */
 import { describe, expect, test } from "vitest";
-import { CorruptFileError, removeMetadata } from "../src/index.ts";
+import { CorruptFileError, inspect, removeMetadata } from "../src/index.ts";
 import {
   blob,
   bytesOf,
@@ -15,27 +15,17 @@ import {
   icc,
   iptc,
   jfif,
+  jpegFiller,
   jpegSegment,
   makeJpeg,
   strip,
   xmp,
 } from "./helpers.ts";
 
-describe("removeExif: JPEG", () => {
-  test("result is exactly the file without the EXIF segment", async () => {
+describe("removeMetadata: JPEG EXIF", () => {
+  test("only replaces the EXIF segment", async () => {
     const out = await strip(makeJpeg(jfif(), exif(), icc(), dqt()));
-    expect(out).toEqual(makeJpeg(jfif(), icc(), dqt()));
-  });
-
-  test("leaves XMP, comments and ICC alone", async () => {
-    const out = await strip(
-      makeJpeg(exif(), xmp("KEEP-XMP"), comment("KEEP-COMMENT"), icc()),
-    );
-
-    expect(contains(out, "SECRET-GPS")).toBe(false);
-    expect(contains(out, "KEEP-XMP")).toBe(true);
-    expect(contains(out, "KEEP-COMMENT")).toBe(true);
-    expect(contains(out, "ICC_PROFILE")).toBe(true);
+    expect(out).toEqual(makeJpeg(jfif(), jpegFiller(exif()), icc(), dqt()));
   });
 
   test("removes several EXIF segments", async () => {
@@ -43,11 +33,6 @@ describe("removeExif: JPEG", () => {
 
     expect(contains(out, "ONE")).toBe(false);
     expect(contains(out, "TWO")).toBe(false);
-  });
-
-  test("a JPEG without EXIF comes back byte-for-byte the same", async () => {
-    const input = makeJpeg(jfif(), xmp(), dqt());
-    expect(await strip(input)).toEqual(input);
   });
 });
 
@@ -59,23 +44,21 @@ describe("removeMetadata: JPEG", () => {
   const kept = [jfif(), icc(), adobe, dqt()];
 
   test("removes all metadata and keeps exactly the image segments", async () => {
-    const out = await clean(
-      makeJpeg(
-        jfif(),
-        exif(),
-        xmp(),
-        jpegSegment(0xe1, "http://ns.adobe.com/xmp/extension/\0SECRET"),
-        jpegSegment(0xe1, "unknown APP1 SECRET"),
-        icc(),
-        jpegSegment(0xe2, "vendor APP2 SECRET"),
-        jpegSegment(0xe4, "vendor APP4 SECRET"),
-        iptc(),
-        adobe,
-        comment(),
-        dqt(),
-      ),
-    );
-    expect(out).toEqual(makeJpeg(...kept));
+    const removed = [
+      exif(),
+      xmp(),
+      jpegSegment(0xe1, "http://ns.adobe.com/xmp/extension/\0SECRET"),
+      jpegSegment(0xe1, "unknown APP1 SECRET"),
+      jpegSegment(0xe2, "vendor APP2 SECRET"),
+      jpegSegment(0xe4, "vendor APP4 SECRET"),
+      iptc(),
+      comment(),
+    ];
+    const out = await clean(makeJpeg(...removed, ...kept));
+    expect(out).toEqual(makeJpeg(...removed.map(jpegFiller), ...kept));
+
+    const { segments } = await inspect(blob(new Uint8Array(out), "image/jpeg"));
+    expect(segments).toEqual([]);
   });
 
   test("a JPEG without metadata comes back byte-for-byte the same", async () => {
@@ -89,7 +72,7 @@ describe("removeMetadata: JPEG", () => {
       concat(jpeg.subarray(0, -2), damage, jpeg.subarray(-2)); // before EOI
 
     const out = await clean(damaged(makeJpeg(exif(), dqt())));
-    expect(out).toEqual(damaged(makeJpeg(dqt())));
+    expect(out).toEqual(damaged(makeJpeg(jpegFiller(exif()), dqt())));
   });
 
   test("throws CorruptFileError for a truncated file", async () => {
@@ -129,7 +112,7 @@ describe("JPEG orientation", () => {
     );
   };
 
-  // What must be left: big-endian EXIF with one Orientation entry
+  // What must be left: big-endian EXIF with one Orientation entry, then zeros
   const onlyOrientation = (orientation: number) =>
     jpegSegment(
       0xe1,
@@ -138,7 +121,7 @@ describe("JPEG orientation", () => {
         ...[0x4d, 0x4d, 0, 42, 0, 0, 0, 8], // "MM", 42, directory at byte 8
         ...[0, 1], // one entry
         ...[0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, orientation, 0, 0],
-        ...[0, 0, 0, 0], // no next directory
+        ...new Array(28).fill(0),
       ]),
     );
 
@@ -149,22 +132,25 @@ describe("JPEG orientation", () => {
     [6, false],
     [8, true],
   ])("keeps orientation %i and nothing else", async (value, littleEndian) => {
-    const input = makeJpeg(jfif(), photoExif(value, littleEndian), xmp(), dqt());
+    const input = makeJpeg(
+      jfif(),
+      photoExif(value, littleEndian),
+      xmp(),
+      dqt(),
+    );
     expect(await clean(input)).toEqual(
-      makeJpeg(jfif(), onlyOrientation(value), dqt()),
+      makeJpeg(jfif(), onlyOrientation(value), jpegFiller(xmp()), dqt()),
     );
   });
 
-  test("removeExif keeps it too", async () => {
-    const out = await strip(makeJpeg(photoExif(6), xmp(), dqt()));
-    expect(out).toEqual(makeJpeg(onlyOrientation(6), xmp(), dqt()));
-  });
-
-  test.each([0, 1, 9])("upright or invalid (%i) leaves no EXIF", async (value) => {
-    expect(await clean(makeJpeg(photoExif(value), dqt()))).toEqual(
-      makeJpeg(dqt()),
-    );
-  });
+  test.each([0, 1, 9])(
+    "upright or invalid (%i) leaves no EXIF",
+    async (value) => {
+      expect(await clean(makeJpeg(photoExif(value), dqt()))).toEqual(
+        makeJpeg(jpegFiller(photoExif(value)), dqt()),
+      );
+    },
+  );
 
   test("cleaning twice gives the same result", async () => {
     const once = await clean(makeJpeg(photoExif(6), dqt()));
@@ -174,8 +160,10 @@ describe("JPEG orientation", () => {
   test("broken EXIF is removed without an error", async () => {
     const whole = photoExif(6).subarray(4); // without marker and length
     for (let length = 6; length < 36; length++) {
-      const input = makeJpeg(jpegSegment(0xe1, whole.slice(0, length)), dqt());
-      expect(await clean(input)).toEqual(makeJpeg(dqt()));
+      const segment = jpegSegment(0xe1, whole.slice(0, length));
+      expect(await clean(makeJpeg(segment, dqt()))).toEqual(
+        makeJpeg(jpegFiller(segment), dqt()),
+      );
     }
   });
 });

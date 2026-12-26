@@ -2,7 +2,7 @@
  * SPDX-License-Identifier: PolyForm-Shield-1.0.0
  * Copyright (c) 2026 Arda Emek and Lorns Hanna (https://nova.wtf)
  */
-import type { Reader } from "./types.js";
+import type { Filler, FoundSegment, Reader } from "./types.js";
 
 const CACHE_SIZE = 128 * 1024; // 128KB
 
@@ -52,6 +52,124 @@ export function createReader(input: Blob | Uint8Array): Reader {
       }
 
       return cache.subarray(offset - cacheStart, end - cacheStart);
+    },
+  };
+}
+
+/**
+ * Reader over a stream, which can only move forward. Reading at `offset` first
+ * sends every byte before it, with the segments found so far replaced.
+ */
+export function createStreamReader(
+  input: ReadableStreamDefaultReader<Uint8Array>,
+  size: number,
+  segments: FoundSegment[],
+  filler: (s: FoundSegment) => Filler,
+  send: (chunk: Uint8Array) => Promise<void>,
+): Reader & { finish(): Promise<void> } {
+  let buf: Uint8Array = new Uint8Array(0); // bytes from `start`, not sent yet
+  let start = 0;
+  let first = 0; // first segment that can still overlap unsent bytes
+
+  async function receive(): Promise<boolean> {
+    const { value, done } = await input.read();
+    if (done) {
+      return false;
+    }
+
+    if (buf.length === 0) {
+      buf = value;
+    } else {
+      const joined = new Uint8Array(buf.length + value.length);
+      joined.set(buf);
+      joined.set(value, buf.length);
+      buf = joined;
+    }
+    return true;
+  }
+
+  function patch(chunk: Uint8Array, at: number): Uint8Array {
+    const end = at + chunk.length;
+    let out = chunk;
+
+    // Segments are found in file order and don't overlap
+    while (
+      segments[first] &&
+      segments[first]!.offset + segments[first]!.length <= at
+    ) {
+      first++;
+    }
+
+    for (let i = first; segments[i] && segments[i]!.offset < end; i++) {
+      const s = segments[i]!;
+      if (out === chunk) {
+        out = new Uint8Array(chunk); // don't change the caller's bytes
+      }
+
+      const { head, tail = new Uint8Array(0) } = filler(s);
+      const segmentEnd = s.offset + s.length;
+      out.fill(0, Math.max(s.offset, at) - at, Math.min(segmentEnd, end) - at);
+
+      // The chunk can start or end in the middle of head or tail
+      for (const [bytes, start] of [
+        [head, s.offset],
+        [tail, segmentEnd - tail.length],
+      ] as const) {
+        const from = Math.max(start, at);
+        if (from < end) {
+          out.set(bytes.subarray(from - start, end - start), from - at);
+        }
+      }
+    }
+
+    return out;
+  }
+
+  async function sendUntil(offset: number): Promise<void> {
+    while (start < offset) {
+      if (buf.length === 0 && !(await receive())) {
+        return;
+      }
+
+      const n = Math.min(buf.length, offset - start);
+      if (n === 0) {
+        continue; // empty chunk
+      }
+      await send(patch(buf.subarray(0, n), start));
+      buf = buf.subarray(n);
+      start += n;
+    }
+  }
+
+  return {
+    size,
+    async read(offset, length) {
+      checkRange(offset, length);
+      if (offset < start) {
+        throw new Error("a stream can't be read backwards");
+      }
+      await sendUntil(offset);
+
+      const end = Math.min(offset + length, size);
+      while (start + buf.length < end) {
+        if (!(await receive())) {
+          break;
+        }
+      }
+
+      return buf.subarray(0, Math.max(0, end - offset));
+    },
+    async finish() {
+      await sendUntil(size);
+      if (start < size) {
+        throw new Error("the stream is shorter than size");
+      }
+
+      do {
+        if (buf.length > 0) {
+          throw new Error("the stream is longer than size");
+        }
+      } while (await receive());
     },
   };
 }

@@ -3,13 +3,15 @@
  * Copyright (c) 2026 Arda Emek and Lorns Hanna (https://nova.wtf)
  */
 
-import type { Patch, Segment } from "./types.js";
+import type { Filler, Segment } from "./types.js";
 
 export function checkPrefix(
   base: Uint8Array<ArrayBufferLike>,
   prefix: Uint8Array<ArrayBufferLike>,
 ): boolean {
-  if (prefix.length > base.length) return false;
+  if (prefix.length > base.length) {
+    return false;
+  }
 
   for (let i = 0; i < prefix.length; i++) {
     if (base[i] != prefix[i]) {
@@ -20,13 +22,18 @@ export function checkPrefix(
   return true;
 }
 
-export function cutAll(segments: Segment[]): Patch[] {
-  return segments.map((s) => ({
-    kind: s.kind,
-    offset: s.offset,
-    length: s.length,
-    bytes: new Uint8Array(0),
-  }));
+const junk = new TextEncoder().encode("JUNK");
+
+// Filler for RIFF files (AVI and WebP)
+export function riffFiller(s: Segment): Filler {
+  if (s.length < 8) {
+    return { head: new Uint8Array(0) }; // a few bytes after the end
+  }
+
+  const head = new Uint8Array(8);
+  head.set(junk);
+  new DataView(head.buffer).setUint32(4, s.length - 8, true);
+  return { head };
 }
 
 export function readUint32LE(bytes: Uint8Array, offset: number): number {

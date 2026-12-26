@@ -5,9 +5,9 @@
 
 import { describe, expect, test } from "vitest";
 import { ebml } from "../src/formats/ebml.ts";
-import { removeExif, removeMetadata } from "../src/index.ts";
+import { removeMetadata, removeMetadataStream } from "../src/index.ts";
 import { createReader } from "../src/reader.ts";
-import { bytesOf, concat, contains } from "./helpers.ts";
+import { bytesOf, concat, contains, readAll, streamOf } from "./helpers.ts";
 import { CorruptFileError } from "../src/errors.ts";
 
 const enc = new TextEncoder();
@@ -16,7 +16,9 @@ const enc = new TextEncoder();
 
 // Encodes a size as a VINT: 1 byte when it fits (≤ 126), otherwise 8 bytes.
 function vint(size: number): Uint8Array {
-  if (size <= 126) return new Uint8Array([0x80 | size]);
+  if (size <= 126) {
+    return new Uint8Array([0x80 | size]);
+  }
   const out = new Uint8Array(8);
   out[0] = 0x01;
   let n = size;
@@ -138,14 +140,20 @@ const hex = (b: Uint8Array) =>
   [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
 
 function vintLen(first: number): number {
-  for (let i = 0; i < 8; i++) if (first & (0x80 >> i)) return i + 1;
+  for (let i = 0; i < 8; i++) {
+    if (first & (0x80 >> i)) {
+      return i + 1;
+    }
+  }
   throw new Error("bad VINT");
 }
 
 function vintValue(b: Uint8Array, o: number): number {
   const len = vintLen(b[o]!);
   let v = b[o]! & (0xff >> len);
-  for (let i = 1; i < len; i++) v = v * 256 + b[o + i]!;
+  for (let i = 1; i < len; i++) {
+    v = v * 256 + b[o + i]!;
+  }
   return v;
 }
 
@@ -162,13 +170,18 @@ function walkAll(bytes: Uint8Array): string[] {
       const sizeLen = vintLen(bytes[pos + idLen]!);
       const size = vintValue(bytes, pos + idLen);
       const next = pos + idLen + sizeLen + size;
-      if (next > end)
+      if (next > end) {
         throw new Error(`element ${id} at ${pos} runs past its parent`);
+      }
       seen.push(id);
-      if (MASTERS.has(id)) walk(pos + idLen + sizeLen, next);
+      if (MASTERS.has(id)) {
+        walk(pos + idLen + sizeLen, next);
+      }
       pos = next;
     }
-    if (pos !== end) throw new Error(`elements don't end exactly at ${end}`);
+    if (pos !== end) {
+      throw new Error(`elements don't end exactly at ${end}`);
+    }
   }
 
   walk(headerEnd, bytes.length);
@@ -302,7 +315,7 @@ describe("EBML: findSegments", () => {
   });
 });
 
-// removeMetadata / removeExif
+// removeMetadata
 
 describe("EBML: removeMetadata", () => {
   test("removes title, date, UUID, track name and tags", async () => {
@@ -405,11 +418,23 @@ describe("EBML: removeMetadata", () => {
   });
 });
 
-describe("EBML: removeExif", () => {
-  test("WebM has no EXIF, so nothing changes", async () => {
-    const input = sampleWebm();
-    const out = await bytesOf(await removeExif(webmBlob(input)));
+// removeMetadataStream
 
-    expect(out).toEqual(input);
-  });
+describe("EBML: removeMetadataStream", () => {
+  test.each([1, 3, 17, 4096])(
+    "gives the same bytes as removeMetadata in chunks of %i",
+    async (chunkSize) => {
+      const input = sampleWebm();
+      const before = input.slice();
+      const expected = await bytesOf(await removeMetadata(webmBlob(input)));
+
+      const out = await readAll(
+        removeMetadataStream(streamOf(input, chunkSize), input.length),
+      );
+
+      expect(out).toEqual(expected);
+      expect(contains(out, "SECRET")).toBe(false);
+      expect(input).toEqual(before);
+    },
+  );
 });

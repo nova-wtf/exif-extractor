@@ -11,10 +11,11 @@ import {
   makeWebp,
   strip,
   webpChunk,
+  webpFiller,
 } from "./helpers.ts";
-import { CorruptFileError, removeMetadata } from "../src/index.ts";
+import { CorruptFileError, inspect, removeMetadata } from "../src/index.ts";
 
-describe("removeExif: WebP", () => {
+describe("removeMetadata: WebP", () => {
   const EXIF_FLAG = 0x08;
   const XMP_FLAG = 0x04;
   const ICC_FLAG = 0x20;
@@ -24,29 +25,20 @@ describe("removeExif: WebP", () => {
     webpChunk("VP8X", new Uint8Array([flags, 0, 0, 0, 0, 0, 0, 0, 0, 0]));
   const image = webpChunk("VP8 ", new Uint8Array(20));
   const exifChunk = webpChunk("EXIF", "MM\0*SECRET-GPS");
-  const xmpChunk = webpChunk("XMP ", "<x>KEEP-XMP</x>");
+  const xmpChunk = webpChunk("XMP ", "<x>SECRET-XMP</x>");
 
   const riffSize = (b: Uint8Array) =>
     new DataView(b.buffer, b.byteOffset).getUint32(4, true);
   const vp8xFlags = (b: Uint8Array) => b[12 + 8]!; // first data byte of the first chunk
 
-  test("removes the EXIF chunk and keeps XMP", async () => {
-    const out = await strip(
-      makeWebp(vp8x(EXIF_FLAG | XMP_FLAG), image, exifChunk, xmpChunk),
-    );
-
-    expect(contains(out, "SECRET-GPS")).toBe(false);
-    expect(contains(out, "KEEP-XMP")).toBe(true);
-  });
-
-  test("updates the RIFF size to match the new file", async () => {
+  test("the RIFF size still matches the file", async () => {
     const out = await strip(makeWebp(vp8x(EXIF_FLAG), image, exifChunk));
 
     // RIFF size must always be (file size − 8)
     expect(riffSize(out)).toBe(out.length - 8);
   });
 
-  test("clears the EXIF flag in VP8X, keeps the other flags", async () => {
+  test("clears the EXIF and XMP flags in VP8X, keeps the other flags", async () => {
     const out = await strip(
       makeWebp(
         vp8x(EXIF_FLAG | XMP_FLAG | ICC_FLAG),
@@ -56,56 +48,64 @@ describe("removeExif: WebP", () => {
       ),
     );
 
-    expect(vp8xFlags(out) & EXIF_FLAG).toBe(0);
-    expect(vp8xFlags(out) & XMP_FLAG).toBe(XMP_FLAG);
-    expect(vp8xFlags(out) & ICC_FLAG).toBe(ICC_FLAG);
+    expect(vp8xFlags(out)).toBe(ICC_FLAG);
   });
 
-  test("result is exactly the file you'd get if it never had EXIF", async () => {
+  test("only replaces the EXIF chunk and its flag", async () => {
     const out = await strip(makeWebp(vp8x(EXIF_FLAG), image, exifChunk));
-    expect(out).toEqual(makeWebp(vp8x(0), image));
+    expect(out).toEqual(makeWebp(vp8x(0), image, webpFiller(exifChunk)));
   });
 
-  test("a WebP without EXIF comes back byte-for-byte the same", async () => {
-    const input = makeWebp(vp8x(XMP_FLAG), image, xmpChunk);
+  test("a WebP without metadata comes back byte-for-byte the same", async () => {
+    const input = makeWebp(vp8x(ICC_FLAG), image);
     expect(await strip(input)).toEqual(input);
   });
 
-  test("removeMetadata removes EXIF, XMP and unknown chunks but keeps the image", async () => {
+  test("removes EXIF, XMP and unknown chunks but keeps the image", async () => {
+    const unknown = webpChunk("ABCD", "SECRET");
     const input = makeWebp(
       vp8x(EXIF_FLAG | XMP_FLAG),
       image,
       exifChunk,
       xmpChunk,
-      webpChunk("ABCD", "SECRET"),
+      unknown,
     );
+    const cleaned = await removeMetadata(blob(input, "image/webp"));
+    expect(await bytesOf(cleaned)).toEqual(
+      makeWebp(
+        vp8x(0),
+        image,
+        ...[exifChunk, xmpChunk, unknown].map(webpFiller),
+      ),
+    );
+    expect((await inspect(cleaned)).segments).toEqual([]);
+  });
+
+  test("clears the flags when the metadata itself is missing", async () => {
+    const input = makeWebp(vp8x(EXIF_FLAG | XMP_FLAG | ICC_FLAG), image);
     const out = await bytesOf(await removeMetadata(blob(input, "image/webp")));
-    expect(out).toEqual(makeWebp(vp8x(0), image));
+    expect(out).toEqual(makeWebp(vp8x(ICC_FLAG), image));
   });
 
   // Bytes after the RIFF block are not counted in its size
-  const extra = new TextEncoder().encode("SECRET");
+  test.each(["abc", "SECRET-TRAILER"])(
+    "overwrites data after the end (%s)",
+    async (text) => {
+      const file = makeWebp(vp8x(0), image);
+      const input = concat(file, new TextEncoder().encode(text));
+      const out = await bytesOf(
+        await removeMetadata(blob(input, "image/webp")),
+      );
 
-  test("removeMetadata removes data after the end of the image", async () => {
-    const input = concat(makeWebp(vp8x(0), image), extra);
-    const out = await bytesOf(await removeMetadata(blob(input, "image/webp")));
-    expect(out).toEqual(makeWebp(vp8x(0), image));
-  });
-
-  test("the RIFF size is right when EXIF and data after the image are removed", async () => {
-    const input = concat(makeWebp(vp8x(EXIF_FLAG), image, exifChunk), extra);
-    const out = await bytesOf(await removeMetadata(blob(input, "image/webp")));
-    expect(out).toEqual(makeWebp(vp8x(0), image));
-  });
-
-  test("removeExif keeps data after the end of the image", async () => {
-    const input = concat(makeWebp(vp8x(EXIF_FLAG), image, exifChunk), extra);
-    expect(await strip(input)).toEqual(concat(makeWebp(vp8x(0), image), extra));
-  });
+      expect(out.length).toBe(input.length);
+      expect(out.subarray(0, file.length)).toEqual(file);
+      expect(contains(out, text)).toBe(false);
+    },
+  );
 
   // 0: never filled in, 22: covers only the VP8X chunk
   test.each([0, 22])(
-    "throws instead of cutting the image when the RIFF size is %i",
+    "throws instead of overwriting the image when the RIFF size is %i",
     async (size) => {
       const input = makeWebp(vp8x(0), image);
       new DataView(input.buffer).setUint32(4, size, true);
