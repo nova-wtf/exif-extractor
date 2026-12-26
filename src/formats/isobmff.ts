@@ -36,6 +36,12 @@ const xmpUuid = new Uint8Array([
   0xe3, 0xaf, 0xac,
 ]);
 
+// Content Credentials
+const c2paUuid = new Uint8Array([
+  0xd8, 0xfe, 0xc3, 0xd6, 0x1b, 0x0e, 0x48, 0x3c, 0x92, 0x97, 0x58, 0x28, 0x87,
+  0x7e, 0xc4, 0x81,
+]);
+
 export const isobmff: FormatHandler = {
   name: "isobmff",
   detect: (h) =>
@@ -75,7 +81,6 @@ export const isobmff: FormatHandler = {
       }
 
       const type = fourcc(header, 4);
-
       if (containers.has(type)) {
         pos += headerSize;
         continue;
@@ -89,12 +94,16 @@ export const isobmff: FormatHandler = {
         if (fourcc(header, headerSize + 20) === "pict") {
           throw new UnsupportedFormatError("isobmff: HEIF image");
         }
+
         segments.push({ kind: "comment", offset: pos, length: size });
       }
 
       if (type === "uuid") {
-        if (checkPrefix(header.subarray(headerSize), xmpUuid)) {
+        const uuid = header.subarray(headerSize);
+        if (checkPrefix(uuid, xmpUuid)) {
           segments.push({ kind: "xmp", offset: pos, length: size });
+        } else if (checkPrefix(uuid, c2paUuid)) {
+          segments.push({ kind: "vendor", offset: pos, length: size });
         }
       }
 

@@ -56,6 +56,7 @@ describe("removeMetadata: PNG", () => {
       pngChunk("iTXt", "Title\0\0\0\0\0SECRET"),
       pngChunk("tIME", new Uint8Array(7)),
       pngChunk("iDOT", "SECRET"),
+      pngChunk("caBX", "SECRET"), // Content Credentials
     ];
     const last = pngChunk("tEXt", "Comment\0SECRET"); // after the image data
     const out = await clean(makePng(...removed, ...kept, last));
@@ -87,6 +88,14 @@ describe("removeMetadata: PNG", () => {
     expect(await clean(concat(makePng(text, ...kept), extra))).toEqual(
       concat(makePng(pngFiller(text), ...kept), new Uint8Array(6)),
     );
+  });
+
+  test("throws for too many chunks, which would use a lot of memory", async () => {
+    const chunks = new Uint8Array(12 * 100_000);
+    for (let pos = 0; pos < chunks.length; pos += 12) {
+      chunks.set([0x74, 0x45, 0x58, 0x74], pos + 4); // tEXt
+    }
+    await expect(strip(makePng(chunks))).rejects.toThrow("too many chunks");
   });
 
   test("throws CorruptFileError for a truncated file", async () => {

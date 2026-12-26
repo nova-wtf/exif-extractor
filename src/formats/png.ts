@@ -29,6 +29,7 @@ const kinds = new Map<string, SegmentType>([
   ["iTXt", "comment"],
   ["tIME", "comment"],
 
+  ["caBX", "vendor"],
   ["dSIG", "vendor"],
   ["pCAL", "vendor"],
   ["gIFg", "vendor"],
@@ -53,7 +54,7 @@ export const png: FormatHandler = {
   detect: (h) => checkPrefix(h, signature),
   async findSegments(r, segments = []) {
     let pos = 8;
-    for (let i = 0; i < 1_000_000; i++) {
+    for (let i = 0; i < 100_000; i++) {
       // Chunk header, plus the XMP keyword
       const header = await r.read(pos, 8 + xmpKeyword.length);
       if (header.length < 8) {

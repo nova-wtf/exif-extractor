@@ -203,7 +203,21 @@ describe("ISOBMFF: findSegments", () => {
     expect((await find(file)).length).toBe(1);
   });
 
-  test("keeps uuid boxes that aren't XMP", async () => {
+  test("overwrites Content Credentials", async () => {
+    const uuid = new Uint8Array([
+      0xd8, 0xfe, 0xc3, 0xd6, 0x1b, 0x0e, 0x48, 0x3c, 0x92, 0x97, 0x58, 0x28,
+      0x87, 0x7e, 0xc4, 0x81,
+    ]);
+    const secret = box("uuid", uuid, "SECRET-AUTHOR");
+    const mdat = box("mdat", "frames");
+    const input = concat(ftyp(), secret, mdat);
+    const out = await bytesOf(await removeMetadata(mp4Blob(input)));
+
+    const free = box("free", new Uint8Array(secret.length - 8));
+    expect(out).toEqual(concat(ftyp(), free, mdat));
+  });
+
+  test("keeps other uuid boxes", async () => {
     const otherUuid = new Uint8Array(16).fill(0x11);
     const file = concat(ftyp(), box("uuid", otherUuid, "vendor stuff"));
     expect(await find(file)).toEqual([]);
