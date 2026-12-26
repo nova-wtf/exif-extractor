@@ -11,7 +11,6 @@ export async function applyPatches(
   const parts: BlobPart[] = [];
 
   let currentOffset = 0;
-  let expectedSize = input.size;
   for (const patch of patches.toSorted((a, b) => a.offset - b.offset)) {
     if (patch.offset < currentOffset) {
       throw new Error("overlapping patches");
@@ -23,9 +22,8 @@ export async function applyPatches(
 
     const prefix = input.slice(currentOffset, patch.offset);
     parts.push(prefix);
-    parts.push(patch.bytes);
+    parts.push(...patch.parts);
     currentOffset = patch.offset + patch.length;
-    expectedSize += patch.bytes.length - patch.length;
   }
 
   const remainingData = input.slice(currentOffset);
@@ -34,7 +32,7 @@ export async function applyPatches(
   const output = new Blob(parts, { type: input.type });
 
   // Check for Bun.file error, mentioned in README
-  if (output.size !== expectedSize) {
+  if (output.size !== input.size) {
     throw new Error(
       "could not build the output; in Bun, read a Bun.file into memory first",
     );

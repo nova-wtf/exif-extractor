@@ -175,7 +175,7 @@ These are known and documented, not bugs:
 - **JPEG trailers are not checked.** Extra data after the end of the image, such as Google/Samsung Motion Photos (a short MP4 with audio) or MPF secondary images, keeps its own metadata.
 - **GPS stored as a video track** (GoPro, DJI drones) is not removed. Only box-level metadata is.
 - **MP4 track names** are kept. Some cameras write their brand there.
-- **Very large metadata blocks** are replaced in memory, so limit the size of untrusted uploads. `removeMetadataStream` doesn't have this problem.
+- **Bun copies the whole file into memory** when it builds the result, so limit the size of untrusted uploads. `removeMetadataStream` doesn't have this problem.
 - **Live WebM recordings:** metadata written after the first unknown-size Cluster is not found.
 - **WebM/MKV headers:** the EBML header is expected in the common layout (1-byte sizes), which is what ffmpeg, browsers and mkvmerge write. Other layouts are rejected rather than guessed.
 - **MKV attachments and chapters** are kept, including their names and titles.

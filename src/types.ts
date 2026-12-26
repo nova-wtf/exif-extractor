@@ -27,13 +27,16 @@ export type Segment = {
 export type FoundSegment = Segment & { webpFlags?: number };
 
 /** What a segment is overwritten with: `head`, then zeros, then `tail`. */
-export type Filler = { head: Uint8Array; tail?: Uint8Array };
+export type Filler = {
+  head: Uint8Array<ArrayBuffer>;
+  tail?: Uint8Array<ArrayBuffer>;
+};
 
 export type Patch = {
   kind: SegmentType;
   offset: number;
   length: number;
-  bytes: Uint8Array<ArrayBuffer>;
+  parts: BlobPart[];
 };
 
 export interface Reader {

@@ -7,6 +7,8 @@ import { applyPatches } from "./patch.js";
 import { createStreamReader } from "./reader.js";
 import type { FormatHandler, FoundSegment, Segment } from "./types.js";
 
+const ZEROS_SIZE = 256 * 1024; // 256KB
+
 /** Removes all metadata the handlers find: EXIF, XMP, IPTC, comments, vendor data, … */
 export async function removeMetadata(input: Blob): Promise<Blob> {
   const { handler, segments } = await findAllSegments(input);
@@ -14,12 +16,18 @@ export async function removeMetadata(input: Blob): Promise<Blob> {
     return input;
   }
 
+  // One block of zeros for every filler
+  const zeros = new Blob([new Uint8Array(ZEROS_SIZE)]);
   const patches = segments.map((s) => {
     const { head, tail = new Uint8Array(0) } = handler.filler(s);
-    const bytes = new Uint8Array(s.length);
-    bytes.set(head);
-    bytes.set(tail, s.length - tail.length);
-    return { kind: s.kind, offset: s.offset, length: s.length, bytes };
+    const count = s.length - head.length - tail.length;
+    const parts = [
+      head,
+      ...new Array<Blob>(Math.floor(count / ZEROS_SIZE)).fill(zeros),
+      zeros.slice(0, count % ZEROS_SIZE),
+      tail,
+    ];
+    return { kind: s.kind, offset: s.offset, length: s.length, parts };
   });
   return applyPatches(input, patches);
 }
