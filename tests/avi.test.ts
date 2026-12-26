@@ -177,6 +177,43 @@ describe("AVI: removeMetadata", () => {
     expect(out).toEqual(input);
   });
 
+  // Where cameras such as Nikon and Pentax put their details
+  test.each([
+    ["LIST ncdt", list("ncdt", chunk("nctg", "SECRET"))],
+    ["LIST exif", list("exif", chunk("emdl", "SECRET"))],
+    ["JUNK", chunk("JUNK", "SECRET")],
+  ])("overwrites unknown chunks (%s)", async (_, extra) => {
+    const headers = list("hdrl", chunk("avih", new Uint8Array(56)), extra);
+    const movie = list("movi", chunk("00dc", new Uint8Array(20)));
+    const input = riff("AVI ", headers, extra, movie);
+    const out = await bytesOf(await removeMetadata(aviBlob(input)));
+
+    expect(contains(out, "SECRET")).toBe(false);
+    expect(walkAll(out)).toEqual([
+      ...["LIST hdrl", "avih", "JUNK", "JUNK"],
+      ...["LIST movi", "00dc"],
+    ]);
+  });
+
+  test("keeps every chunk the video needs", async () => {
+    const data = new Uint8Array(16).fill(1);
+    const input = riff(
+      "AVI ",
+      list(
+        "hdrl",
+        chunk("avih", data),
+        list(
+          "strl",
+          ...["strh", "strf", "indx", "vprp"].map((type) => chunk(type, data)),
+        ),
+        list("odml", chunk("dmlh", data)),
+      ),
+      list("movi", chunk("00dc", data)),
+      chunk("idx1", data),
+    );
+    expect(await bytesOf(await removeMetadata(aviBlob(input)))).toEqual(input);
+  });
+
   test("also cleans RIFF AVIX blocks (files > 1 GB)", async () => {
     const input = concat(
       sampleAvi(),

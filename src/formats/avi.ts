@@ -13,6 +13,10 @@ const kinds = new Map<string, SegmentType>([
   ["IDIT", "comment"],
 ]);
 const walkedLists = new Set(["hdrl", "strl"]);
+const keep = new Set([
+  ...["movi", "odml"], // lists
+  ...["avih", "strh", "strf", "indx", "idx1", "vprp"], // chunks
+]);
 
 export const avi: FormatHandler = {
   name: "avi",
@@ -97,12 +101,12 @@ export const avi: FormatHandler = {
             dataOffset: pos + 12,
             dataLength: length - 4,
           });
+        } else if (!keep.has(listType)) {
+          segments.push({ kind: "other", offset: pos, length: chunkSize });
         }
-      } else {
-        const kind = kinds.get(type);
-        if (kind) {
-          segments.push({ kind, offset: pos, length: chunkSize });
-        }
+      } else if (!keep.has(type)) {
+        const kind = kinds.get(type) ?? "other";
+        segments.push({ kind, offset: pos, length: chunkSize });
       }
 
       pos += chunkSize;
